@@ -6,7 +6,6 @@ package decrypt
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -18,15 +17,30 @@ import (
 	"time"
 )
 
-// defaultTimeout bounds one decrypt call when DECRYPT_TIMEOUT_SECONDS is
-// unset or unusable. The service decrypts serially, so a call may also wait
-// behind earlier files.
-const defaultTimeout = 300 * time.Second
+const (
+	// defaultTimeout bounds one decrypt call when DECRYPT_TIMEOUT_SECONDS is
+	// unset or unusable. The service decrypts serially, so a call may also wait
+	// behind earlier files.
+	defaultTimeout = 300 * time.Second
+	// maxErrorBodyBytes caps the error body read to classify a 503.
+	maxErrorBodyBytes = 64 << 10
+)
 
-// client is deliberately separate from http.DefaultClient and uses the
-// default transport: the service address is operator-configured intranet,
-// not user input, so it does not go through the SSRF-safe dialer.
-var client = &http.Client{}
+// maxResponseBytes caps how much of a successful decrypt response is read.
+// A 50MB part is about 67MB of base64 inside the JSON envelope.
+var maxResponseBytes int64 = 80 << 20
+
+// client is deliberately separate from http.DefaultClient: the service
+// address is operator-configured intranet, not user input, so it does not go
+// through the SSRF-safe dialer. It never uses an environment proxy, because
+// the request carries the bearer token and the response carries plaintext.
+var client = newClient()
+
+func newClient() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	return &http.Client{Transport: transport}
+}
 
 // Config is the service address, bearer token and call timeout.
 type Config struct {
@@ -110,7 +124,7 @@ func (e *Error) Error() string {
 
 // Decrypt posts one file to /v1/decrypt and returns the plaintext parts.
 func Decrypt(ctx context.Context, cfg Config, filename string, data []byte, meta Meta) (*Result, error) {
-	body, contentType, err := encodeRequest(filename, data, meta)
+	body, length, contentType, err := encodeRequest(filename, data, meta)
 	if err != nil {
 		return nil, &Error{Kind: KindUnavailable, Message: err.Error()}
 	}
@@ -122,6 +136,7 @@ func Decrypt(ctx context.Context, cfg Config, filename string, data []byte, meta
 	if err != nil {
 		return nil, &Error{Kind: KindUnavailable, Message: err.Error()}
 	}
+	req.ContentLength = length
 	req.Header.Set("Authorization", "Bearer "+cfg.Token)
 	req.Header.Set("Content-Type", contentType)
 
@@ -131,22 +146,14 @@ func Decrypt(ctx context.Context, cfg Config, filename string, data []byte, meta
 	}
 	defer resp.Body.Close()
 
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, &Error{Kind: KindUnavailable, Message: err.Error()}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, statusError(resp)
 	}
 
-	switch {
-	case resp.StatusCode == http.StatusUnauthorized:
-		return nil, &Error{Kind: KindAuth, Message: "解密服务 token 无效"}
-	case resp.StatusCode == http.StatusServiceUnavailable:
-		return nil, &Error{Kind: KindAuth, Code: detailCode(raw), Message: "解密服务未配置 token"}
-	case resp.StatusCode >= 500:
-		return nil, &Error{Kind: KindUnavailable, Message: fmt.Sprintf("解密服务错误 HTTP %d", resp.StatusCode)}
-	case resp.StatusCode < 200 || resp.StatusCode >= 300:
-		return nil, &Error{Kind: KindBadResponse, Message: fmt.Sprintf("解密服务返回 HTTP %d", resp.StatusCode)}
-	}
-
+	// Decode straight from the body, capped, and let encoding/json decode the
+	// base64 into []byte: a 50MB file then costs about 4/3 of it for the
+	// decoder's buffer plus one copy of the plaintext, instead of two base64
+	// strings and a copy on top.
 	var payload struct {
 		OK         bool   `json:"ok"`
 		JobID      string `json:"job_id"`
@@ -159,11 +166,11 @@ func Decrypt(ctx context.Context, cfg Config, filename string, data []byte, meta
 			Visible   bool   `json:"visible"`
 			MediaType string `json:"media_type"`
 			Filename  string `json:"filename"`
-			Base64    string `json:"base64"`
+			Base64    []byte `json:"base64"`
 		} `json:"parts"`
 	}
-	if err := json.Unmarshal(raw, &payload); err != nil {
-		return nil, &Error{Kind: KindBadResponse, Message: "解密服务返回非 JSON"}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&payload); err != nil {
+		return nil, &Error{Kind: KindBadResponse, Message: "解密服务返回非 JSON 或响应过大"}
 	}
 	if !payload.OK {
 		return nil, &Error{Kind: KindRejected, Code: payload.Code, Message: payload.Message}
@@ -179,32 +186,56 @@ func Decrypt(ctx context.Context, cfg Config, filename string, data []byte, meta
 		Parts:      make([]Part, 0, len(payload.Parts)),
 	}
 	for _, p := range payload.Parts {
-		content, err := base64.StdEncoding.DecodeString(p.Base64)
-		if err != nil {
-			return nil, &Error{Kind: KindBadResponse, Message: "解密结果 base64 无效"}
-		}
 		result.Parts = append(result.Parts, Part{
 			Name:      p.Name,
 			MediaType: p.MediaType,
 			Filename:  p.Filename,
-			Content:   content,
+			Content:   p.Base64,
 			Visible:   p.Visible,
 		})
 	}
 	return result, nil
 }
 
-func encodeRequest(filename string, data []byte, meta Meta) (io.Reader, string, error) {
-	var buf bytes.Buffer
-	writer := multipart.NewWriter(&buf)
+// statusError classifies a non-2xx answer.
+func statusError(resp *http.Response) error {
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized:
+		return &Error{Kind: KindAuth, Message: "解密服务 token 无效"}
+	case resp.StatusCode == http.StatusServiceUnavailable:
+		// The service answers 503 with detail.code=not_configured when it has
+		// no token. Any other 503 comes from a busy or failing hop in between
+		// and may succeed on a retry.
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
+		if code := detailCode(raw); code == "not_configured" {
+			return &Error{Kind: KindAuth, Code: code, Message: "解密服务未配置 token"}
+		}
+		return &Error{Kind: KindUnavailable, Message: "解密服务暂时不可用"}
+	case resp.StatusCode >= 500:
+		return &Error{Kind: KindUnavailable, Message: fmt.Sprintf("解密服务错误 HTTP %d", resp.StatusCode)}
+	default:
+		return &Error{Kind: KindBadResponse, Message: fmt.Sprintf("解密服务返回 HTTP %d", resp.StatusCode)}
+	}
+}
+
+// encodeRequest returns the multipart body without copying the file into a
+// buffer: the part header and the trailing fields go into two small buffers
+// around the caller's bytes. The total length is known up front, so the
+// request keeps a Content-Length instead of chunked encoding.
+func encodeRequest(filename string, data []byte, meta Meta) (io.Reader, int64, string, error) {
+	var head, tail bytes.Buffer
+	target := &switchWriter{w: &head}
+	writer := multipart.NewWriter(target)
 
 	part, err := writer.CreateFormFile("file", filename)
 	if err != nil {
-		return nil, "", err
+		return nil, 0, "", err
 	}
+	target.w = io.Discard
 	if _, err := part.Write(data); err != nil {
-		return nil, "", err
+		return nil, 0, "", err
 	}
+	target.w = &tail
 	for _, field := range []struct{ key, value string }{
 		{"userid", meta.UserID},
 		{"agent_id", meta.AgentID},
@@ -212,14 +243,21 @@ func encodeRequest(filename string, data []byte, meta Meta) (io.Reader, string, 
 		{"request_id", meta.RequestID},
 	} {
 		if err := writer.WriteField(field.key, field.value); err != nil {
-			return nil, "", err
+			return nil, 0, "", err
 		}
 	}
 	if err := writer.Close(); err != nil {
-		return nil, "", err
+		return nil, 0, "", err
 	}
-	return &buf, writer.FormDataContentType(), nil
+
+	body := io.MultiReader(&head, bytes.NewReader(data), &tail)
+	return body, int64(head.Len() + len(data) + tail.Len()), writer.FormDataContentType(), nil
 }
+
+// switchWriter lets one multipart.Writer send its output to different sinks.
+type switchWriter struct{ w io.Writer }
+
+func (s *switchWriter) Write(p []byte) (int, error) { return s.w.Write(p) }
 
 // detailCode reads the code FastAPI puts under "detail" on HTTP errors.
 func detailCode(raw []byte) string {

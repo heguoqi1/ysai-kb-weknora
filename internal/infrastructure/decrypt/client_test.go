@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -98,6 +100,7 @@ func TestDecrypt_FailureMapping(t *testing.T) {
 		{"rejected", 200, `{"ok":false,"code":"open_failed","message":"WPS / Word 都无法打开该文件"}`, KindRejected, "open_failed"},
 		{"unauthorized", 401, `{"detail":{"code":"unauthorized"}}`, KindAuth, ""},
 		{"not configured", 503, `{"detail":{"code":"not_configured"}}`, KindAuth, "not_configured"},
+		{"service busy", 503, `{"detail":"Service Unavailable"}`, KindUnavailable, ""},
 		{"server error", 500, `oops`, KindUnavailable, ""},
 		{"not json", 200, `not json`, KindBadResponse, ""},
 		{"empty parts", 200, `{"ok":true,"parts":[]}`, KindBadResponse, ""},
@@ -123,6 +126,66 @@ func TestDecrypt_FailureMapping(t *testing.T) {
 			}
 		})
 	}
+}
+
+// http.ProxyFromEnvironment reads the environment once per process, so the
+// proxy has to exist before the first request any test makes. Every other
+// test talks to httptest servers on 127.0.0.1, which Go never proxies.
+var (
+	envProxyServer *httptest.Server
+	envProxyHits   int
+)
+
+func TestMain(m *testing.M) {
+	envProxyServer = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		envProxyHits++
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	_ = os.Setenv("HTTP_PROXY", envProxyServer.URL)
+	_ = os.Setenv("NO_PROXY", "")
+	code := m.Run()
+	envProxyServer.Close()
+	os.Exit(code)
+}
+
+// The service address is operator-configured intranet. A proxy set through
+// HTTP_PROXY must not see the bearer token, the ciphertext or the plaintext.
+func TestDecrypt_IgnoresEnvironmentProxy(t *testing.T) {
+	before := envProxyHits
+
+	_, err := Decrypt(context.Background(),
+		Config{BaseURL: "http://decrypt-service.invalid:8765", Token: "tok", Timeout: 5 * time.Second},
+		"a.docx", []byte("x"), Meta{})
+
+	var de *Error
+	require.ErrorAs(t, err, &de)
+	require.Equal(t, KindUnavailable, de.Kind)
+	require.Equal(t, before, envProxyHits, "the decrypt request must not go through HTTP_PROXY")
+}
+
+// A response larger than maxResponseBytes is refused instead of being read
+// into memory in full.
+func TestDecrypt_RejectsOversizedResponse(t *testing.T) {
+	original := maxResponseBytes
+	maxResponseBytes = 1024
+	t.Cleanup(func() { maxResponseBytes = original })
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"ok":true,"parts":[{"filename":"a.txt","base64":"`))
+		for i := 0; i < 4; i++ {
+			_, _ = w.Write([]byte(strings.Repeat("A", 4096)))
+		}
+		_, _ = w.Write([]byte(`"}]}`))
+	}))
+	defer srv.Close()
+
+	_, err := Decrypt(context.Background(),
+		Config{BaseURL: srv.URL, Token: "tok", Timeout: 5 * time.Second},
+		"a.docx", []byte("x"), Meta{})
+
+	var de *Error
+	require.ErrorAs(t, err, &de)
+	require.Equal(t, KindBadResponse, de.Kind)
 }
 
 func TestDecrypt_UnreachableAndTimeout(t *testing.T) {
