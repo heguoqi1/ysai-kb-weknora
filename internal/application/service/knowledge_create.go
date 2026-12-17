@@ -89,6 +89,13 @@ func (s *knowledgeService) createKnowledgeFromFile(ctx context.Context,
 		return nil, ErrInvalidFileType
 	}
 
+	// Office and PDF uploads are decrypted before anything is hashed or
+	// stored, so the knowledge base only ever holds plaintext.
+	file, fileName, err = decryptUploadIfNeeded(ctx, file, fileName)
+	if err != nil {
+		return nil, err
+	}
+
 	// Fresh imports keep JSON validation in the HTTP upload handler (IM needs
 	// a failed row for asynchronous parse errors). Replacement entry points
 	// validate JSON before retiring the previous source.
