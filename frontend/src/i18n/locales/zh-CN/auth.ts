@@ -699,6 +699,17 @@ export default {
     redirectingToOIDC: '正在跳转到身份提供商...',
     orContinueWith: '或使用以下方式继续',
     oidcLoginFailed: 'OIDC 登录失败',
+    wecom: {
+      hint: '请使用企业微信扫描二维码，仅管理员账号可登录',
+      loading: '正在加载登录组件…',
+      completing: '正在完成登录…',
+      panelFailed: '登录组件加载失败，请刷新页面重试',
+      orUsePassword: '或使用密码登录',
+      notAdmin: '该企业微信账号不是管理员，无法登录',
+      accountConflict: '该企业微信账号与已有账号冲突，请联系管理员',
+      invalidState: '登录已过期，请重新扫码',
+      disabled: '企业微信登录未启用'
+    },
     username: '用户名',
     email: '邮箱',
     password: '密码',

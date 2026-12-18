@@ -39,6 +39,17 @@ export default {
     redirectingToOIDC: 'IDプロバイダにリダイレクトしています...',
     orContinueWith: 'または次の方法で続行',
     oidcLoginFailed: 'OIDCログインに失敗しました',
+    wecom: {
+      hint: '企業微信でQRコードをスキャンしてください。管理者アカウントのみログインできます。',
+      loading: 'ログインコンポーネントを読み込んでいます…',
+      completing: 'ログインを完了しています…',
+      panelFailed: 'ログインコンポーネントの読み込みに失敗しました。ページを更新して再試行してください。',
+      orUsePassword: 'またはパスワードでログイン',
+      notAdmin: 'この企業微信アカウントは管理者ではないため、ログインできません。',
+      accountConflict: 'この企業微信アカウントは既存のアカウントと競合しています。管理者に連絡してください。',
+      invalidState: 'ログインの有効期限が切れました。もう一度QRコードをスキャンしてください。',
+      disabled: '企業微信ログインは有効になっていません'
+    },
     username: 'ユーザ名',
     email: 'メールアドレス',
     password: 'パスワード',

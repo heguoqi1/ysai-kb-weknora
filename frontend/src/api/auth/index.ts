@@ -283,6 +283,52 @@ export async function getAuthConfig(): Promise<AuthConfigResponse> {
 }
 
 /**
+ * 企业微信扫码登录配置（公开字段，secret 只在服务端使用）。
+ * `password_login_enabled` 为 false 时登录页只显示扫码面板。
+ */
+export interface WeComConfigResponse {
+  success: boolean
+  enabled: boolean
+  corp_id?: string
+  agent_id?: string
+  redirect_uri?: string
+  password_login_enabled?: boolean
+  message?: string
+}
+
+export async function getWeComConfig(): Promise<WeComConfigResponse> {
+  try {
+    return (await get('/api/v1/auth/wecom/config')) as unknown as WeComConfigResponse
+  } catch (error: any) {
+    return { success: false, enabled: false, message: error.message }
+  }
+}
+
+export interface WeComLoginURLResponse {
+  success: boolean
+  login_url?: string
+  state?: string
+  mode?: string
+  message?: string
+}
+
+export async function getWeComLoginURL(mode: 'qr' | 'oauth'): Promise<WeComLoginURLResponse> {
+  try {
+    return (await get(`/api/v1/auth/wecom/login-url?mode=${mode}`)) as unknown as WeComLoginURLResponse
+  } catch (error: any) {
+    return { success: false, message: error.message }
+  }
+}
+
+export async function wecomCallback(code: string, state: string): Promise<LoginResponse> {
+  try {
+    return (await post('/api/v1/auth/wecom/callback', { code, state })) as unknown as LoginResponse
+  } catch (error: any) {
+    return { success: false, message: error.message || t('error.auth.loginFailed') }
+  }
+}
+
+/**
  * 用户注册
  */
 export async function register(data: RegisterRequest): Promise<RegisterResponse> {

@@ -199,8 +199,23 @@
           </div>
 
           <div class="form-content">
-            <t-form ref="formRef" :data="formData" :rules="formRules" @submit="handleLogin" layout="vertical"
-              label-align="top">
+            <!-- 企业微信扫码登录：启用时常驻密码表单上方；密码登录关闭后只剩扫码。 -->
+            <div v-if="wecomEnabled" class="wecom-login">
+              <p class="wecom-login__hint">{{ $t('auth.wecom.hint') }}</p>
+              <div class="wecom-login__panel">
+                <div ref="wecomPanelRef" class="wecom-login__panel-el"></div>
+                <div v-if="wecomPanelLoading || wecomCompleting" class="wecom-login__overlay">
+                  {{ wecomCompleting ? $t('auth.wecom.completing') : $t('auth.wecom.loading') }}
+                </div>
+              </div>
+              <p v-if="wecomPanelError" class="wecom-login__error">{{ wecomPanelError }}</p>
+              <div v-if="passwordLoginEnabled" class="oidc-divider wecom-login__divider">
+                <span>{{ $t('auth.wecom.orUsePassword') }}</span>
+              </div>
+            </div>
+
+            <t-form v-if="!wecomEnabled || passwordLoginEnabled" ref="formRef" :data="formData" :rules="formRules"
+              @submit="handleLogin" layout="vertical" label-align="top">
               <t-form-item :label="$t('auth.email')" name="email">
                 <t-input v-model="formData.email" :placeholder="$t('auth.emailPlaceholder')" type="text"
                   autocomplete="email" size="large" :disabled="loading" />
@@ -359,8 +374,13 @@ import {
   userInfoFromApi,
   getInvitationByToken,
   registerByInvite,
+  getWeComConfig,
+  getWeComLoginURL,
+  wecomCallback,
   type InviteLookup,
+  type WeComConfigResponse,
 } from '@/api/auth'
+import type { WWLoginInstance } from '@wecom/jssdk'
 import { useAuthStore } from '@/stores/auth'
 import { normalizeMainLocale, setI18nLanguage } from '@/i18n'
 import { useI18n } from 'vue-i18n'
@@ -420,6 +440,18 @@ const oidcProviderName = ref('')
 const registrationMode = ref('')
 const registrationEnabled = computed(() => canRegister(registrationMode.value, !!inviteLookup.value))
 const complexPasswordEnabled = ref(false)
+
+// 企业微信扫码登录状态。配置加载完成前 passwordLoginEnabled 默认为 true，
+// 未启用企业微信登录的部署看到的仍是原来的密码表单。
+const wecomEnabled = ref(false)
+const passwordLoginEnabled = ref(true)
+const wecomState = ref('')
+const wecomPanelError = ref('')
+const wecomPanelLoading = ref(false)
+const wecomCompleting = ref(false)
+const wecomConfig = ref<WeComConfigResponse | null>(null)
+const wecomPanelRef = ref<HTMLElement | null>(null)
+let wecomPanel: WWLoginInstance | null = null
 
 // invite-link state. When the URL carries ?token=xxx we resolve it to
 // the originating tenant + role and switch the form into a "register
@@ -548,6 +580,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   document.removeEventListener('click', handleClickOutside)
+  unmountWeComPanel()
 })
 
 const persistLoginResponse = async (response: any, skipRedirect = false) => {
@@ -627,6 +660,136 @@ const loadAuthConfig = async () => {
   } catch {
     registrationMode.value = ''
     complexPasswordEnabled.value = false
+  }
+}
+
+// ---- 企业微信扫码登录 ------------------------------------------------------
+
+const inWeComClient = () => /wxwork/i.test(navigator.userAgent || '')
+
+// 后端用错误码表示失败原因（wecom_not_admin 等），这里映射成界面文案。
+const wecomErrorMessage = (code?: string) => {
+  switch (code) {
+    case 'wecom_not_admin':
+      return t('auth.wecom.notAdmin')
+    case 'wecom_account_conflict':
+      return t('auth.wecom.accountConflict')
+    case 'invalid_state':
+      return t('auth.wecom.invalidState')
+    case 'wecom_disabled':
+      return t('auth.wecom.disabled')
+    default:
+      return t('error.auth.loginFailed')
+  }
+}
+
+const unmountWeComPanel = () => {
+  wecomPanel?.unmount()
+  wecomPanel = null
+}
+
+// 把企业微信登录组件挂到模板里的容器上。state 由 refreshWeComPanel 先取好。
+const mountWeComPanel = async () => {
+  const config = wecomConfig.value
+  if (!config?.corp_id || !config.redirect_uri) {
+    wecomPanelError.value = t('auth.wecom.panelFailed')
+    return
+  }
+  // 容器由 v-if="wecomEnabled" 渲染，等它上树后再挂组件。
+  await nextTick()
+  const el = wecomPanelRef.value
+  if (!el) return
+  try {
+    const {
+      createWWLoginPanel,
+      WWLoginType,
+      WWLoginRedirectType,
+      WWLoginPanelSizeType,
+    } = await import('@wecom/jssdk')
+    wecomPanel = createWWLoginPanel({
+      el,
+      params: {
+        login_type: WWLoginType.corpApp,
+        appid: config.corp_id,
+        agentid: config.agent_id || undefined,
+        redirect_uri: config.redirect_uri,
+        state: wecomState.value,
+        redirect_type: WWLoginRedirectType.callback,
+        panel_size: WWLoginPanelSizeType.small,
+      },
+      onLoginSuccess: ({ code }) => {
+        void completeWeComLogin(code, wecomState.value).then((ok) => {
+          // state 只能用一次：失败后换一张新二维码，否则再扫必然 invalid_state。
+          if (!ok) void refreshWeComPanel()
+        })
+      },
+      onLoginFail: () => {
+        wecomPanelError.value = t('auth.wecom.panelFailed')
+      },
+    })
+  } catch (error) {
+    console.error('[WeKnora] 企业微信登录组件加载失败:', error)
+    wecomPanelError.value = t('auth.wecom.panelFailed')
+  }
+}
+
+// 取一次性 state 并挂载二维码面板。
+const refreshWeComPanel = async () => {
+  wecomPanelLoading.value = true
+  wecomPanelError.value = ''
+  unmountWeComPanel()
+  try {
+    const response = await getWeComLoginURL('qr')
+    if (!response.success || !response.state) {
+      wecomPanelError.value = wecomErrorMessage(response.message)
+      return
+    }
+    wecomState.value = response.state
+    await mountWeComPanel()
+  } finally {
+    wecomPanelLoading.value = false
+  }
+}
+
+// allowOAuthRedirect=false 用于 OAuth 跳回后登录失败的场景：此时不能再自动
+// 跳回企业微信授权页，否则会被拒绝的账号陷入循环跳转。
+const loadWeComConfig = async (allowOAuthRedirect = true) => {
+  const config = await getWeComConfig()
+  passwordLoginEnabled.value = config.password_login_enabled !== false
+  wecomEnabled.value = !!config.success && !!config.enabled
+  if (!wecomEnabled.value) return
+  wecomConfig.value = config
+
+  if (allowOAuthRedirect && inWeComClient()) {
+    const response = await getWeComLoginURL('oauth')
+    if (response.success && response.login_url) {
+      window.location.href = response.login_url
+      return
+    }
+    wecomPanelError.value = wecomErrorMessage(response.message)
+    return
+  }
+
+  await refreshWeComPanel()
+}
+
+const completeWeComLogin = async (code: string, state: string): Promise<boolean> => {
+  wecomCompleting.value = true
+  try {
+    const response = await wecomCallback(code, state)
+    if (response.success) {
+      await persistLoginResponse(response)
+      notifyLoginSuccess(response, t, tm, formatRole, roleIcon)
+      return true
+    }
+    MessagePlugin.error(wecomErrorMessage(response.message))
+    return false
+  } catch (error: any) {
+    console.error('企业微信登录失败:', error)
+    MessagePlugin.error(t('error.auth.loginFailed'))
+    return false
+  } finally {
+    wecomCompleting.value = false
   }
 }
 
@@ -767,6 +930,16 @@ const handleRegister = async () => {
 
 // Check if already logged in; for lite edition, attempt transparent auto-setup
 onMounted(async () => {
+  // 企业微信 OAuth 跳回登录页：带 code + state 时直接完成登录，不走下面的自动流程。
+  const wecomCode = String(route.query.code || '').trim()
+  const wecomCallbackState = String(route.query.state || '').trim()
+  if (wecomCode && wecomCallbackState) {
+    const ok = await completeWeComLogin(wecomCode, wecomCallbackState)
+    // 失败后停在登录页换一张新二维码，不自动跳回授权页。
+    if (!ok) await loadWeComConfig(false)
+    return
+  }
+
   // Share-link landing: ?token=xxx switches the form into invite-
   // register mode before any other auto-flow (logged-in redirect /
   // auto-setup / OIDC) gets a chance to redirect. Resolution failure
@@ -831,6 +1004,7 @@ onMounted(async () => {
 
   loadOIDCConfig()
   loadAuthConfig()
+  loadWeComConfig()
 })
 </script>
 
@@ -1569,6 +1743,55 @@ onMounted(async () => {
   border-radius: var(--app-radius-md);
   font-size: var(--app-text-lg);
   font-weight: 500;
+}
+
+/* 企业微信扫码登录面板 */
+.wecom-login {
+  margin-bottom: 8px;
+
+  &__hint {
+    margin: 0 0 12px;
+    text-align: center;
+    font-size: var(--app-text-md);
+    color: var(--td-text-color-secondary);
+    font-family: var(--app-font-family);
+  }
+
+  &__panel {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    min-height: 380px;
+  }
+
+  &__panel-el {
+    width: 320px;
+    height: 380px;
+  }
+
+  &__overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: color-mix(in srgb, var(--td-bg-color-container) 90%, transparent);
+    color: var(--td-text-color-secondary);
+    font-size: var(--app-text-md);
+    font-family: var(--app-font-family);
+  }
+
+  &__error {
+    margin: 12px 0 0;
+    text-align: center;
+    color: var(--td-error-color);
+    font-size: var(--app-text-md);
+    font-family: var(--app-font-family);
+  }
+
+  &__divider {
+    margin: 16px 0 12px;
+  }
 }
 
 .form-footer {

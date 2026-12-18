@@ -39,6 +39,17 @@ export default {
     redirectingToOIDC: 'Redirecting to identity provider...',
     orContinueWith: 'Or continue with',
     oidcLoginFailed: 'OIDC login failed',
+    wecom: {
+      hint: 'Scan the QR code with WeCom. Only administrator accounts can sign in.',
+      loading: 'Loading the login panel…',
+      completing: 'Completing sign-in…',
+      panelFailed: 'Failed to load the login panel. Please refresh the page and try again.',
+      orUsePassword: 'Or sign in with a password',
+      notAdmin: 'This WeCom account is not an administrator and cannot sign in.',
+      accountConflict: 'This WeCom account conflicts with an existing account. Please contact an administrator.',
+      invalidState: 'The sign-in has expired. Please scan the QR code again.',
+      disabled: 'WeCom sign-in is not enabled'
+    },
     username: 'Username',
     email: 'Email',
     password: 'Password',

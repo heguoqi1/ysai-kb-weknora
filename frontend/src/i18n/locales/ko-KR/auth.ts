@@ -699,6 +699,17 @@ export default {
     redirectingToOIDC: 'ID 공급자로 이동하는 중...',
     orContinueWith: '또는 다음 방법으로 계속',
     oidcLoginFailed: 'OIDC 로그인 실패',
+    wecom: {
+      hint: 'WeCom으로 QR 코드를 스캔하세요. 관리자 계정만 로그인할 수 있습니다.',
+      loading: '로그인 구성 요소를 불러오는 중…',
+      completing: '로그인을 완료하는 중…',
+      panelFailed: '로그인 구성 요소를 불러오지 못했습니다. 페이지를 새로고침한 후 다시 시도해주세요.',
+      orUsePassword: '또는 비밀번호로 로그인',
+      notAdmin: '이 WeCom 계정은 관리자가 아니므로 로그인할 수 없습니다.',
+      accountConflict: '이 WeCom 계정이 기존 계정과 충돌합니다. 관리자에게 문의하세요.',
+      invalidState: '로그인이 만료되었습니다. QR 코드를 다시 스캔해주세요.',
+      disabled: 'WeCom 로그인이 활성화되지 않았습니다'
+    },
     username: '사용자명',
     email: '이메일',
     password: '비밀번호',
