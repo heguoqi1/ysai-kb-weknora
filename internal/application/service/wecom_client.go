@@ -173,6 +173,7 @@ func BuildWeComLoginURL(cfg *config.WeComAuthConfig, mode, state string) (string
 			"&redirect_uri=" + redirectURI +
 			"&response_type=code&scope=snsapi_base" +
 			"&state=" + stateValue +
+			"&agentid=" + agentID +
 			"#wechat_redirect", nil
 	default:
 		return "", fmt.Errorf("wecom login url: unknown mode %q", mode)

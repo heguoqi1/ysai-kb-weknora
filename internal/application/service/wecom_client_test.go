@@ -75,7 +75,8 @@ func TestBuildWeComLoginURL(t *testing.T) {
 	}
 	oauth, err := BuildWeComLoginURL(cfg, "oauth", "st1")
 	if err != nil || !strings.HasPrefix(oauth, "https://open.weixin.qq.com/connect/oauth2/authorize?") ||
-		!strings.Contains(oauth, "scope=snsapi_base") || !strings.HasSuffix(oauth, "#wechat_redirect") {
+		!strings.Contains(oauth, "scope=snsapi_base") || !strings.Contains(oauth, "agentid=1000002") ||
+		!strings.HasSuffix(oauth, "#wechat_redirect") {
 		t.Fatalf("oauth url = %q, %v", oauth, err)
 	}
 	if _, err := BuildWeComLoginURL(cfg, "sms", "st1"); err == nil {
