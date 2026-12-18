@@ -21,6 +21,15 @@ type UserService interface {
 		ctx context.Context, code, redirectURI string,
 		provisioning types.TenantProvisioningMode, codeVerifier string,
 	) (*types.OIDCCallbackResponse, error)
+	// GetWeComLoginURL issues a single-use state and builds the WeCom login
+	// URL for mode ("qr" for the scan-to-login page, "oauth" for the silent
+	// authorize page inside WeCom). Returns ErrWeComDisabled when WeCom
+	// login is not configured.
+	GetWeComLoginURL(ctx context.Context, mode string) (*types.WeComLoginURLResponse, error)
+	// LoginWithWeCom exchanges the callback code for the WeCom userid of the
+	// member who logged in, auto-provisions that member as a workspace admin
+	// of the configured tenant on first login, and completes login.
+	LoginWithWeCom(ctx context.Context, code, state string) (*types.LoginResponse, error)
 	// GetUserByID gets a user by ID
 	GetUserByID(ctx context.Context, id string) (*types.User, error)
 	// GetUsersByIDs batch-fetches users by id, returning a map keyed by

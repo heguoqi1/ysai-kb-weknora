@@ -253,6 +253,17 @@ func (m TenantProvisioningMode) IsValid() bool {
 	return m == TenantProvisioningCreatePersonal || m == TenantProvisioningTenantless
 }
 
+// WeComLoginURLResponse carries the WeCom login URL the browser must be
+// sent to, together with the single-use state that the callback has to
+// echo back. Mode is "qr" (scan-to-login page) or "oauth" (silent
+// authorize page inside WeCom).
+type WeComLoginURLResponse struct {
+	Success  bool   `json:"success"`
+	LoginURL string `json:"login_url,omitempty"`
+	State    string `json:"state,omitempty"`
+	Mode     string `json:"mode,omitempty"`
+}
+
 // LoginResponse represents a login response
 type LoginResponse struct {
 	Success bool   `json:"success"`

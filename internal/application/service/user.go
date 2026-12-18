@@ -75,7 +75,20 @@ var (
 	// one so callers can reject no-op rotations that would still revoke
 	// every session.
 	ErrSamePassword = errors.New("new password must differ from current password")
+
+	// ErrWeComDisabled is returned by the WeCom login entry points when
+	// wecom_auth is not enabled.
+	ErrWeComDisabled = errors.New("wecom login is disabled")
+	// ErrWeComInvalidState is returned when the callback carries no state,
+	// or a state that was never issued, already used, or has expired.
+	ErrWeComInvalidState = errors.New("wecom login state is invalid or expired")
+	// ErrWeComNotAdmin is returned when the WeCom member who scanned the
+	// code is not listed in wecom_auth.admin_userids.
+	ErrWeComNotAdmin = errors.New("wecom user is not an administrator")
 )
+
+// wecomStateTTL bounds how long a WeCom login state stays usable.
+const wecomStateTTL = 10 * time.Minute
 
 // Machine-readable change-password failure reasons for HTTP details fields.
 const (
@@ -112,6 +125,11 @@ type userService struct {
 	config           *config.Config
 	systemSettingSvc interfaces.SystemSettingService
 	sandboxReleaser  SandboxOwnerReleaser
+	// wecomClient and wecomStates are built only when wecom_auth is
+	// enabled; nil means WeCom login is off and both entry points return
+	// ErrWeComDisabled.
+	wecomClient *WeComClient
+	wecomStates *wecomStateStore
 }
 
 // NewUserService creates a new user service instance
@@ -123,7 +141,7 @@ func NewUserService(
 	memberService interfaces.TenantMemberService,
 	systemSettingSvc interfaces.SystemSettingService,
 ) interfaces.UserService {
-	return &userService{
+	svc := &userService{
 		userRepo:         userRepo,
 		tokenRepo:        tokenRepo,
 		tenantService:    tenantService,
@@ -131,6 +149,11 @@ func NewUserService(
 		config:           configInfo,
 		systemSettingSvc: systemSettingSvc,
 	}
+	if configInfo != nil && configInfo.WeComAuth.IsEnabled() {
+		svc.wecomClient = NewWeComClient(configInfo.WeComAuth)
+		svc.wecomStates = newWeComStateStore(wecomStateTTL)
+	}
+	return svc
 }
 
 func (s *userService) complexPasswordEnabled(ctx context.Context) bool {
@@ -623,6 +646,172 @@ func (s *userService) LoginWithOIDC(
 		RefreshToken: refreshToken,
 		IsNewUser:    isNewUser,
 	}, nil
+}
+
+// wecomConfig returns the wecom_auth section, or nil when there is none.
+func (s *userService) wecomConfig() *config.WeComAuthConfig {
+	if s.config == nil {
+		return nil
+	}
+	return s.config.WeComAuth
+}
+
+// GetWeComLoginURL issues a single-use state and builds the WeCom login URL
+// the browser must be sent to. mode is "qr" (scan-to-login page for a
+// desktop browser) or "oauth" (silent authorize page inside WeCom).
+func (s *userService) GetWeComLoginURL(
+	ctx context.Context, mode string,
+) (*types.WeComLoginURLResponse, error) {
+	cfg := s.wecomConfig()
+	if s.wecomStates == nil || cfg == nil {
+		return nil, ErrWeComDisabled
+	}
+	// Reject an unknown mode before issuing a state so a bad request does
+	// not leave a usable state behind.
+	if mode != "qr" && mode != "oauth" {
+		return nil, fmt.Errorf("wecom login url: unknown mode %q", mode)
+	}
+	state, err := s.wecomStates.Issue()
+	if err != nil {
+		return nil, err
+	}
+	loginURL, err := BuildWeComLoginURL(cfg, mode, state)
+	if err != nil {
+		return nil, err
+	}
+	return &types.WeComLoginURLResponse{
+		Success:  true,
+		LoginURL: loginURL,
+		State:    state,
+		Mode:     mode,
+	}, nil
+}
+
+// LoginWithWeCom exchanges the callback code for the WeCom userid of the
+// member who scanned the code and completes a local login. Only members
+// listed in wecom_auth.admin_userids may log in; on first login they are
+// provisioned as an admin of the configured tenant.
+func (s *userService) LoginWithWeCom(
+	ctx context.Context, code, state string,
+) (*types.LoginResponse, error) {
+	cfg := s.wecomConfig()
+	if s.wecomStates == nil || s.wecomClient == nil || cfg == nil {
+		return nil, ErrWeComDisabled
+	}
+	code = strings.TrimSpace(code)
+	state = strings.TrimSpace(state)
+	// Checked before the state is consumed: a malformed callback must not
+	// burn a state the member still needs.
+	if code == "" || state == "" {
+		return nil, ErrWeComInvalidState
+	}
+	if !s.wecomStates.Consume(state) {
+		return nil, ErrWeComInvalidState
+	}
+
+	userid, err := s.wecomClient.GetUserID(ctx, code)
+	if err != nil {
+		return nil, err
+	}
+	if !cfg.IsAdmin(userid) {
+		return nil, ErrWeComNotAdmin
+	}
+
+	// The configured tenant must exist before anything is written, so a
+	// misconfigured tenant id cannot strand a member in a missing workspace.
+	if s.tenantService == nil {
+		return nil, errors.New("wecom login: tenant service is unavailable")
+	}
+	if _, err := s.tenantService.GetTenantByID(ctx, cfg.TenantID); err != nil {
+		return nil, fmt.Errorf("wecom login: tenant %d is unavailable: %w", cfg.TenantID, err)
+	}
+
+	email := userid + "@wecom.local"
+	user, err := s.userRepo.GetUserByEmail(ctx, email)
+	if err != nil && !isUserLookupNotFound(err) {
+		return nil, fmt.Errorf("failed to query user by email: %w", err)
+	}
+	if isUserLookupNotFound(err) || user == nil {
+		user, err = s.createWeComUser(ctx, cfg, userid, email)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if !user.IsActive {
+		return &types.LoginResponse{Success: false, Message: "Account is disabled"}, nil
+	}
+
+	// Resolve target tenant once so the JWT claim and the tenant we return
+	// below stay in sync; see Login for the rationale.
+	resolvedTenantID := s.resolveLoginTenantID(ctx, user)
+	accessToken, refreshToken, err := s.generateTokensForTenant(ctx, user, resolvedTenantID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to generate local tokens: %w", err)
+	}
+
+	var tenant *types.Tenant
+	if resolvedTenantID > 0 {
+		if t, terr := s.tenantService.GetTenantByID(ctx, resolvedTenantID); terr == nil {
+			tenant = t
+		} else {
+			logger.Warnf(ctx, "WeCom login: failed to load tenant %d for user %s: %v",
+				resolvedTenantID, user.ID, terr)
+		}
+	}
+	memberships := s.buildMembershipsForUser(ctx, user, tenant)
+
+	return &types.LoginResponse{
+		Success:      true,
+		Message:      "登录成功",
+		User:         user,
+		ActiveTenant: tenant,
+		Memberships:  memberships,
+		Token:        accessToken,
+		RefreshToken: refreshToken,
+	}, nil
+}
+
+// createWeComUser provisions the local account for a first-time WeCom
+// login: an active user in the configured tenant with a random password
+// nobody is told, joined to that tenant as an admin.
+func (s *userService) createWeComUser(
+	ctx context.Context, cfg *config.WeComAuthConfig, userid, email string,
+) (*types.User, error) {
+	if s.memberService == nil {
+		return nil, errors.New("wecom login: tenant member service is unavailable")
+	}
+	randomPassword, err := generateRandomString(32)
+	if err != nil {
+		return nil, fmt.Errorf("failed to generate password for WeCom user: %w", err)
+	}
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte(randomPassword), bcrypt.DefaultCost)
+	if err != nil {
+		return nil, fmt.Errorf("failed to hash password for WeCom user: %w", err)
+	}
+
+	now := time.Now()
+	user := &types.User{
+		ID:           uuid.New().String(),
+		Username:     "wecom_" + userid,
+		Email:        email,
+		PasswordHash: string(passwordHash),
+		TenantID:     cfg.TenantID,
+		IsActive:     true,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+	if err := s.userRepo.CreateUser(ctx, user); err != nil {
+		return nil, fmt.Errorf("failed to create WeCom user: %w", err)
+	}
+	// A concurrent first login may have inserted the membership already;
+	// that is the same end state, so it is not an error.
+	if _, err := s.memberService.AddMember(
+		ctx, user.ID, cfg.TenantID, types.TenantRoleAdmin, nil,
+	); err != nil && !errors.Is(err, ErrMembershipAlreadyExists) {
+		return nil, fmt.Errorf("failed to add WeCom user to tenant %d: %w", cfg.TenantID, err)
+	}
+	return user, nil
 }
 
 // GetUserByID gets a user by ID
