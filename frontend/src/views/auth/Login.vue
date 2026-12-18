@@ -269,7 +269,7 @@
         </div>
 
         <!-- Registration must be allowed for this mode and invitation. -->
-        <div class="form-card" v-if="isRegisterMode && registrationEnabled">
+        <div class="form-card" v-if="isRegisterMode && registrationEnabled && (!wecomEnabled || passwordLoginEnabled)">
           <!-- Share-link banner: shown only when ?token= resolved to a
                real invitation row. Sits above the form header so the
                invitee instantly sees who invited them and into which
@@ -698,7 +698,10 @@ const mountWeComPanel = async () => {
   // 容器由 v-if="wecomEnabled" 渲染，等它上树后再挂组件。
   await nextTick()
   const el = wecomPanelRef.value
-  if (!el) return
+  if (!el) {
+    wecomPanelError.value = t('auth.wecom.panelFailed')
+    return
+  }
   try {
     const {
       createWWLoginPanel,
@@ -950,6 +953,11 @@ onMounted(async () => {
   // dropping the invite token along the way.
   const tokenFromQuery = String(route.query.token || '').trim()
   if (tokenFromQuery) {
+    // 先读企业微信配置：本分支每条路径都会提前 return，不在这里读的话
+    // wecomEnabled / passwordLoginEnabled 永远是初始值，密码登录关闭的部署
+    // 只会看到注定被后端 403 的密码/注册表单。这里不自动跳企业微信授权：
+    // 已登录用户应直接兑换 token，被拒绝的账号也不能陷入循环跳转。
+    await loadWeComConfig(false)
     inviteToken.value = tokenFromQuery
     inviteLookupLoading.value = true
     // 1. 先校验 token：无效/过期则停在登录页报错，不进注册模式。
@@ -980,7 +988,8 @@ onMounted(async () => {
 
     // 3. Only enabled registration modes may create an invited account.
     await loadAuthConfig()
-    isRegisterMode.value = registrationEnabled.value
+    // 密码登录关闭时注册入口不可用（后端 403），停留在扫码登录卡片。
+    isRegisterMode.value = registrationEnabled.value && (!wecomEnabled.value || passwordLoginEnabled.value)
     loadOIDCConfig()
     return
   }
