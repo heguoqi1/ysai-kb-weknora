@@ -178,6 +178,10 @@ func (h *SystemHandler) complexPasswordEnabled(ctx context.Context) bool {
 // @Failure      403      {object}  errors.AppError  "注册功能已禁用"
 // @Router       /auth/register [post]
 func (h *AuthHandler) Register(c *gin.Context) {
+	if h.passwordLoginDisabled() {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "password_login_disabled"})
+		return
+	}
 	ctx := c.Request.Context()
 
 	logger.Info(ctx, "Start user registration")
@@ -258,6 +262,10 @@ func (h *AuthHandler) Register(c *gin.Context) {
 // @Failure      401      {object}  errors.AppError  "认证失败"
 // @Router       /auth/login [post]
 func (h *AuthHandler) Login(c *gin.Context) {
+	if h.passwordLoginDisabled() {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "password_login_disabled"})
+		return
+	}
 	ctx := c.Request.Context()
 
 	logger.Info(ctx, "Start user login")
@@ -299,6 +307,138 @@ func (h *AuthHandler) Login(c *gin.Context) {
 
 	logger.Infof(ctx, "User logged in successfully, email: %s", email)
 	c.JSON(http.StatusOK, dto.NewAuthLoginResponse(response))
+}
+
+// passwordLoginDisabled reports whether the password entry points must be
+// closed in favour of WeCom scan-to-login. The decision itself lives in
+// config.WeComAuthConfig so the gate and /auth/wecom/config can never
+// disagree, and so an unconfigured deployment keeps password login.
+func (h *AuthHandler) passwordLoginDisabled() bool {
+	return h.configInfo != nil && h.configInfo.WeComAuth.PasswordLoginDisabled()
+}
+
+// GetWeComConfig returns the public WeCom login settings the login page
+// needs to render the scan-to-login panel: whether WeCom login is on, the
+// corp / agent ids, the redirect URI, and whether password login is still
+// available. The application secret is never part of the response.
+//
+// Route: GET /auth/wecom/config (public).
+func (h *AuthHandler) GetWeComConfig(c *gin.Context) {
+	var cfg *config.WeComAuthConfig
+	if h.configInfo != nil {
+		cfg = h.configInfo.WeComAuth
+	}
+	// Read only the public fields, and only when the section exists.
+	var corpID, agentID, redirectURI string
+	if cfg != nil {
+		corpID = cfg.CorpID
+		agentID = cfg.AgentID
+		redirectURI = cfg.RedirectURI
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success":                true,
+		"enabled":                cfg.IsEnabled(),
+		"corp_id":                corpID,
+		"agent_id":               agentID,
+		"redirect_uri":           redirectURI,
+		"password_login_enabled": !cfg.PasswordLoginDisabled(),
+	})
+}
+
+// GetWeComLoginURL issues a single-use state and returns the WeCom login
+// URL the browser must be sent to. mode is "qr" (scan page for a desktop
+// browser) or "oauth" (silent authorize page inside WeCom); when the caller
+// does not pass one it is derived from the User-Agent. A disabled deployment
+// answers 403 "wecom_disabled", any other failure 502 "wecom_error".
+//
+// Route: GET /auth/wecom/login-url (public, rate-limited by IP).
+func (h *AuthHandler) GetWeComLoginURL(c *gin.Context) {
+	ctx := c.Request.Context()
+
+	mode := strings.TrimSpace(c.Query("mode"))
+	if mode == "" {
+		// Inside the WeCom client the browser can go straight to the
+		// silent authorize page; a desktop browser needs the scan page.
+		if strings.Contains(strings.ToLower(c.GetHeader("User-Agent")), "wxwork") {
+			mode = "oauth"
+		} else {
+			mode = "qr"
+		}
+	}
+	// Rejected before the service call so a bad request cannot leave a
+	// usable state behind.
+	if mode != "qr" && mode != "oauth" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid_mode"})
+		return
+	}
+
+	resp, err := h.userService.GetWeComLoginURL(ctx, mode)
+	if err != nil {
+		logger.Errorf(ctx, "Failed to build WeCom login URL: %v", err)
+		if stderrors.Is(err, service.ErrWeComDisabled) {
+			c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "wecom_disabled"})
+			return
+		}
+		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "wecom_error"})
+		return
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// wecomCallbackRequest is the body of POST /auth/wecom/callback.
+type wecomCallbackRequest struct {
+	Code  string `json:"code"  binding:"required"`
+	State string `json:"state" binding:"required"`
+}
+
+// WeComCallback exchanges the callback code and its single-use state for a
+// local login. Only WeCom members listed in wecom_auth.admin_userids can
+// log in. Errors map to stable codes the frontend can branch on:
+// 403 "wecom_not_admin" / "wecom_disabled" / "wecom_account_conflict",
+// 400 "invalid_state" / "invalid_request", 502 "wecom_error". A refused
+// login without an error (for example a disabled account) answers 401 with
+// the service's message.
+//
+// Route: POST /auth/wecom/callback (public, rate-limited by IP).
+func (h *AuthHandler) WeComCallback(c *gin.Context) {
+	ctx := c.Request.Context()
+
+	var req wecomCallbackRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid_request"})
+		return
+	}
+
+	resp, err := h.userService.LoginWithWeCom(ctx, req.Code, req.State)
+	if err != nil {
+		status, code := http.StatusBadGateway, "wecom_error"
+		switch {
+		case stderrors.Is(err, service.ErrWeComNotAdmin):
+			status, code = http.StatusForbidden, "wecom_not_admin"
+		case stderrors.Is(err, service.ErrWeComInvalidState):
+			status, code = http.StatusBadRequest, "invalid_state"
+		case stderrors.Is(err, service.ErrWeComDisabled):
+			status, code = http.StatusForbidden, "wecom_disabled"
+		case stderrors.Is(err, service.ErrWeComAccountConflict):
+			status, code = http.StatusForbidden, "wecom_account_conflict"
+		}
+		// Log the mapped code only: the underlying error can embed the
+		// WeCom request URL, which carries the access token and the code.
+		logger.Warnf(ctx, "WeCom login failed: %s", code)
+		c.JSON(status, gin.H{"success": false, "message": code})
+		return
+	}
+	if resp == nil {
+		logger.Errorf(ctx, "WeCom login returned no response")
+		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "wecom_error"})
+		return
+	}
+	if !resp.Success {
+		logger.Warnf(ctx, "WeCom login refused: %s", resp.Message)
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "message": resp.Message})
+		return
+	}
+	c.JSON(http.StatusOK, dto.NewAuthLoginResponse(resp))
 }
 
 // GetOIDCAuthorizationURL godoc

@@ -246,6 +246,12 @@ func RegisterAuthRoutes(r *gin.RouterGroup, handler *handler.AuthHandler, g *rba
 	r.GET("/auth/oidc/callback", handler.OIDCRedirectCallback)
 	// /auth/oidc/start：直连 302 跳转到 OIDC 提供方，供前端无法走 JS 拉取 URL 的场景直接发起登录
 	r.GET("/auth/oidc/start", handler.OIDCStart)
+	// 企业微信扫码登录：登录页在拿到令牌之前就要访问，所以三个路由都是公开的
+	// （见 middleware noAuthAPI）。login-url 每次调用都会签发一个 state，callback
+	// 接收明文 code，两者都按 IP 限流，与共享链接接口共用同一个限流器。
+	r.GET("/auth/wecom/config", handler.GetWeComConfig)
+	r.GET("/auth/wecom/login-url", publicAuthRL, handler.GetWeComLoginURL)
+	r.POST("/auth/wecom/callback", publicAuthRL, handler.WeComCallback)
 	r.POST("/auth/refresh", handler.RefreshToken)
 	r.GET("/auth/validate", handler.ValidateToken)
 	r.POST("/auth/logout", handler.Logout)

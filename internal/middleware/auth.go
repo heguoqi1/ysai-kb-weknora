@@ -51,6 +51,12 @@ var noAuthAPI = map[string][]string{
 	"/api/v1/auth/oidc/url":           {"GET"},
 	"/api/v1/auth/oidc/start":         {"GET"},
 	"/api/v1/auth/oidc/callback":      {"GET"},
+	// 企业微信扫码登录：登录页在拿到令牌之前就要访问。login-url 每次调用
+	// 都会签发一个一次性 state，callback 接收明文 code，两者在
+	// RegisterAuthRoutes 里按 IP 限流。
+	"/api/v1/auth/wecom/config":    {"GET"},
+	"/api/v1/auth/wecom/login-url": {"GET"},
+	"/api/v1/auth/wecom/callback":  {"POST"},
 	// MCP OAuth provider redirect: the third-party authorization server
 	// redirects the browser here without a WeKnora bearer token. The request
 	// is authenticated by the opaque, single-use `state` parameter instead.
