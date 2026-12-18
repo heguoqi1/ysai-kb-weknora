@@ -25,6 +25,7 @@ type Config struct {
 	Auth            *AuthConfig            `yaml:"auth"             json:"auth"`
 	Audit           *AuditConfig           `yaml:"audit"            json:"audit"`
 	OIDCAuth        *OIDCAuthConfig        `yaml:"oidc_auth"        json:"oidc_auth"`
+	WeComAuth       *WeComAuthConfig       `yaml:"wecom_auth"       json:"wecom_auth"`
 	Models          []ModelConfig          `yaml:"models"           json:"models"`
 	VectorDatabase  *VectorDatabaseConfig  `yaml:"vector_database"  json:"vector_database"`
 	DocReader       *DocReaderConfig       `yaml:"docreader"        json:"docreader"`
@@ -397,6 +398,72 @@ type OIDCAuthConfig struct {
 	UserInfoMapping       *OIDCUserInfoMapping `yaml:"user_info_mapping"      json:"user_info_mapping"`
 }
 
+// DefaultWeComAPIBaseURL is the official WeCom API endpoint.
+const DefaultWeComAPIBaseURL = "https://qyapi.weixin.qq.com"
+
+// WeComAuthConfig 企业微信扫码登录配置
+//
+// Enable 为真且 AdminUserIDs 非空时，才启用企业微信扫码登录；
+// 只有 AdminUserIDs 里的企业微信成员可以登录，登录后是工作区管理员。
+type WeComAuthConfig struct {
+	Enable               bool     `yaml:"enable"                  json:"enable"`
+	CorpID               string   `yaml:"corp_id"                 json:"corp_id"`
+	AgentID              string   `yaml:"agent_id"                json:"agent_id"`
+	Secret               string   `yaml:"secret"                  json:"-"`
+	RedirectURI          string   `yaml:"redirect_uri"            json:"redirect_uri"`
+	TenantID             uint64   `yaml:"tenant_id"               json:"tenant_id"`
+	AdminUserIDs         []string `yaml:"admin_userids"           json:"-"`
+	PasswordLoginEnabled bool     `yaml:"password_login_enabled" json:"password_login_enabled"`
+	APIBaseURL           string   `yaml:"api_base_url"            json:"-"`
+}
+
+// IsEnabled reports whether WeCom login is turned on.
+func (c *WeComAuthConfig) IsEnabled() bool {
+	if c == nil {
+		return false
+	}
+	return c.Enable
+}
+
+// IsAdmin reports whether the given WeCom userid is an allowed admin.
+// Comparison ignores surrounding whitespace and letter case.
+func (c *WeComAuthConfig) IsAdmin(userid string) bool {
+	if c == nil {
+		return false
+	}
+	userid = strings.TrimSpace(userid)
+	if userid == "" {
+		return false
+	}
+	for _, id := range c.AdminUserIDs {
+		if strings.EqualFold(strings.TrimSpace(id), userid) {
+			return true
+		}
+	}
+	return false
+}
+
+// PasswordLoginDisabled reports whether the password login entry should be
+// turned off. It only turns off when WeCom login is on, there is at least one
+// allowed admin, and password login was not explicitly kept.
+func (c *WeComAuthConfig) PasswordLoginDisabled() bool {
+	if c == nil {
+		return false
+	}
+	return c.IsEnabled() && len(c.AdminUserIDs) > 0 && !c.PasswordLoginEnabled
+}
+
+// BaseURL returns the WeCom API base URL, defaulting to the official one.
+func (c *WeComAuthConfig) BaseURL() string {
+	if c == nil {
+		return DefaultWeComAPIBaseURL
+	}
+	if base := strings.TrimSpace(c.APIBaseURL); base != "" {
+		return base
+	}
+	return DefaultWeComAPIBaseURL
+}
+
 // PromptTemplateI18n holds localized name and description for a prompt template.
 type PromptTemplateI18n struct {
 	Name        string `yaml:"name"        json:"name"`
@@ -659,6 +726,7 @@ func LoadConfig() (*Config, error) {
 
 	// Validate configuration values
 	applyOIDCEnvOverrides(&cfg)
+	applyWeComAuthEnvOverrides(&cfg)
 	applyAgentEnvOverrides(&cfg)
 	applyKnowledgeBaseEnvOverrides(&cfg)
 	applyNetworkEnvOverrides()
@@ -833,6 +901,48 @@ func applyOIDCEnvOverrides(cfg *Config) {
 	}
 	if cfg.OIDCAuth.DiscoveryURL == "" && cfg.OIDCAuth.IssuerURL != "" {
 		cfg.OIDCAuth.DiscoveryURL = strings.TrimRight(cfg.OIDCAuth.IssuerURL, "/") + "/.well-known/openid-configuration"
+	}
+}
+
+func applyWeComAuthEnvOverrides(cfg *Config) {
+	if cfg.WeComAuth == nil {
+		cfg.WeComAuth = &WeComAuthConfig{}
+	}
+
+	if value := strings.TrimSpace(os.Getenv("WECOM_AUTH_ENABLE")); value != "" {
+		cfg.WeComAuth.Enable = strings.EqualFold(value, "true")
+	}
+	if value := strings.TrimSpace(os.Getenv("WECOM_AUTH_CORP_ID")); value != "" {
+		cfg.WeComAuth.CorpID = value
+	}
+	if value := strings.TrimSpace(os.Getenv("WECOM_AUTH_AGENT_ID")); value != "" {
+		cfg.WeComAuth.AgentID = value
+	}
+	if value := strings.TrimSpace(os.Getenv("WECOM_AUTH_SECRET")); value != "" {
+		cfg.WeComAuth.Secret = value
+	}
+	if value := strings.TrimSpace(os.Getenv("WECOM_AUTH_REDIRECT_URI")); value != "" {
+		cfg.WeComAuth.RedirectURI = value
+	}
+	if value := strings.TrimSpace(os.Getenv("WECOM_AUTH_TENANT_ID")); value != "" {
+		if tenantID, err := strconv.ParseUint(value, 10, 64); err == nil {
+			cfg.WeComAuth.TenantID = tenantID
+		}
+	}
+	if value := strings.TrimSpace(os.Getenv("WECOM_AUTH_ADMIN_USERIDS")); value != "" {
+		var userIDs []string
+		for _, item := range strings.Split(value, ",") {
+			if item = strings.TrimSpace(item); item != "" {
+				userIDs = append(userIDs, item)
+			}
+		}
+		cfg.WeComAuth.AdminUserIDs = userIDs
+	}
+	if value := strings.TrimSpace(os.Getenv("WECOM_AUTH_PASSWORD_LOGIN_ENABLED")); value != "" {
+		cfg.WeComAuth.PasswordLoginEnabled = strings.EqualFold(value, "true")
+	}
+	if value := strings.TrimSpace(os.Getenv("WECOM_AUTH_API_BASE_URL")); value != "" {
+		cfg.WeComAuth.APIBaseURL = value
 	}
 }
 
