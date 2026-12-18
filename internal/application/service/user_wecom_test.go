@@ -409,15 +409,83 @@ func TestLoginWithWeComMembershipWriteErrors(t *testing.T) {
 	})
 }
 
+func TestLoginWithWeComRejectsForeignAccount(t *testing.T) {
+	ctx := context.Background()
+	srv := newWeComLoginTestServer(t, "Alice")
+	// An account somebody else registered under the WeCom login address.
+	repo := &wecomLoginUserRepo{existing: &types.User{
+		ID: "u-9", Username: "alice", Email: "Alice@wecom.local", TenantID: 777, IsActive: true,
+	}}
+	members := &wecomLoginMemberService{}
+	svc, tokens := newWeComLoginService(newWeComLoginConfig(srv.URL), repo, &wecomLoginTenantService{}, members)
+
+	_, err := svc.LoginWithWeCom(ctx, "code-1", issueWeComState(t, svc, "qr"))
+	if !errors.Is(err, ErrWeComAccountConflict) {
+		t.Fatalf("LoginWithWeCom(foreign account) err = %v, want ErrWeComAccountConflict", err)
+	}
+	if repo.created != nil || len(members.addCalls) != 0 || tokens.createCalls != 0 {
+		t.Fatalf("foreign account caused side effects: created=%+v addCalls=%+v tokens=%d",
+			repo.created, members.addCalls, tokens.createCalls)
+	}
+}
+
+func TestLoginWithWeComRepairsMissingMembership(t *testing.T) {
+	ctx := context.Background()
+	srv := newWeComLoginTestServer(t, "Alice")
+	repo := &wecomLoginUserRepo{getErr: apprepo.ErrUserNotFound}
+	members := &wecomLoginMemberService{addErr: errors.New("db unavailable")}
+	svc, tokens := newWeComLoginService(newWeComLoginConfig(srv.URL), repo, &wecomLoginTenantService{}, members)
+
+	// First login: the account is created, the membership write fails.
+	if _, err := svc.LoginWithWeCom(ctx, "code-1", issueWeComState(t, svc, "qr")); err == nil {
+		t.Fatal("first LoginWithWeCom must fail when the membership cannot be written")
+	}
+	if repo.created == nil {
+		t.Fatal("expected the first login to have created the user row")
+	}
+	if len(members.members) != 0 || tokens.createCalls != 0 {
+		t.Fatalf("first login left memberships=%+v tokens=%d", members.members, tokens.createCalls)
+	}
+
+	// Second login: the account WeCom login created is reused and the
+	// missing admin membership is written, so the admin is not locked out.
+	repo.existing, repo.getErr = repo.created, nil
+	members.addErr = nil
+	resp, err := svc.LoginWithWeCom(ctx, "code-2", issueWeComState(t, svc, "qr"))
+	if err != nil {
+		t.Fatalf("second LoginWithWeCom: %v", err)
+	}
+	if len(members.addCalls) != 2 {
+		t.Fatalf("AddMember calls = %d, want 2 (failed first login, repaired second)", len(members.addCalls))
+	}
+	repair := members.addCalls[1]
+	if repair.userID != repo.created.ID || repair.tenantID != 10000 ||
+		repair.role != types.TenantRoleAdmin || repair.invitedBy != nil {
+		t.Fatalf("repair AddMember call = %+v, want {%s 10000 admin nil}", repair, repo.created.ID)
+	}
+	if !resp.Success || resp.User == nil || resp.User.ID != repo.created.ID {
+		t.Fatalf("login response = %+v, want success for %s", resp, repo.created.ID)
+	}
+	if resp.ActiveTenant == nil || resp.ActiveTenant.ID != 10000 {
+		t.Fatalf("active tenant = %+v, want tenant 10000", resp.ActiveTenant)
+	}
+	if resp.Token == "" || resp.RefreshToken == "" {
+		t.Fatalf("token pair missing: token=%q refresh=%q", resp.Token, resp.RefreshToken)
+	}
+	if len(resp.Memberships) != 1 || resp.Memberships[0].TenantID != 10000 ||
+		resp.Memberships[0].Role != types.TenantRoleAdmin {
+		t.Fatalf("memberships = %+v, want one admin row for tenant 10000", resp.Memberships)
+	}
+}
+
 func TestLoginWithWeComDisabledAccount(t *testing.T) {
 	ctx := context.Background()
 	srv := newWeComLoginTestServer(t, "Alice")
 	repo := &wecomLoginUserRepo{existing: &types.User{
 		ID: "u-1", Username: "wecom_Alice", Email: "Alice@wecom.local", TenantID: 10000, IsActive: false,
 	}}
-	svc, tokens := newWeComLoginService(
-		newWeComLoginConfig(srv.URL), repo, &wecomLoginTenantService{}, &wecomLoginMemberService{},
-	)
+	members := &wecomLoginMemberService{}
+	svc, tokens := newWeComLoginService(newWeComLoginConfig(srv.URL), repo, &wecomLoginTenantService{}, members)
 
 	resp, err := svc.LoginWithWeCom(ctx, "code-1", issueWeComState(t, svc, "qr"))
 	if err != nil {
@@ -429,6 +497,9 @@ func TestLoginWithWeComDisabledAccount(t *testing.T) {
 	if resp.Token != "" || resp.RefreshToken != "" || tokens.createCalls != 0 {
 		t.Fatalf("disabled account got tokens: token=%q refresh=%q calls=%d",
 			resp.Token, resp.RefreshToken, tokens.createCalls)
+	}
+	if len(members.addCalls) != 0 {
+		t.Fatalf("disabled account got a membership written: %+v", members.addCalls)
 	}
 }
 
