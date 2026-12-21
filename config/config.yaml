@@ -114,3 +114,17 @@ extract:
 tenant:
   # Enable cross-tenant access (can be enabled for intranet environments)
   enable_cross_tenant_access: false
+
+
+# WeCom (企业微信) scan-to-login, admins only. Each field can also be set
+# through the WECOM_AUTH_* environment variables (see .env.example), which win.
+# wecom_auth:
+#   enable: false
+#   corp_id: "ww1234567890"
+#   agent_id: "1000002"
+#   secret: ""                                  # app secret, never exposed
+#   redirect_uri: "https://kb.example.com/login"  # frontend login page; must be registered in the WeCom app
+#   tenant_id: 10000                            # existing workspace the admins land in
+#   admin_userids: ["alice", "bob"]             # WeCom userids allowed to log in
+#   password_login_enabled: true                # with a complete section and a non-empty admin list, false closes password login
+#   api_base_url: "https://qyapi.weixin.qq.com" # WeCom API endpoint

@@ -21,6 +21,10 @@ import (
 // leaks (e.g. via referrer / clipboard managers / accidental commits)
 // and bounds the noise this endpoint can add to the user-create path.
 //
+// The WeCom login routes (/auth/wecom/login-url, /auth/wecom/callback)
+// use the same limiter type through WeComAuthRateLimit, on a separate
+// instance with its own budget.
+//
 // Local in-memory only — fine for typical deployments since both
 // endpoints handle low absolute volumes; if/when WeKnora horizontally
 // scales the auth surface, swap to the Redis-backed limiter in
@@ -114,14 +118,37 @@ func (l *ipRateLimiter) cleanupLoop() {
 var publicAuthLimiter = newIPRateLimiter(
 	publicAuthRateLimitWindow, publicAuthRateLimitMax)
 
+// wecomAuthRateLimitMax is the request budget per IP per window for the
+// WeCom login routes. It is a separate budget from the share-link
+// endpoints on purpose: invite-token brute force and an admin logging in
+// must not starve each other behind one NAT. 60/min covers a login page
+// that is reloaded, or a callback that is retried, a few times.
+const wecomAuthRateLimitMax = 60
+
+// wecomAuthLimiter is the instance the WeCom login routes use.
+var wecomAuthLimiter = newIPRateLimiter(
+	publicAuthRateLimitWindow, wecomAuthRateLimitMax)
+
 // PublicAuthRateLimit returns a Gin middleware that rate-limits the
 // unauthenticated share-link endpoints by client IP. 429 is mapped
 // through the project's AppError type so it flows through the same
 // error middleware as the rest of the auth surface.
 func PublicAuthRateLimit() gin.HandlerFunc {
+	return rateLimitByIP(publicAuthLimiter)
+}
+
+// WeComAuthRateLimit returns a Gin middleware that rate-limits the
+// unauthenticated WeCom login endpoints by client IP, on a budget of its
+// own (see wecomAuthRateLimitMax). Same 429 handling as
+// PublicAuthRateLimit.
+func WeComAuthRateLimit() gin.HandlerFunc {
+	return rateLimitByIP(wecomAuthLimiter)
+}
+
+func rateLimitByIP(limiter *ipRateLimiter) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		ip := c.ClientIP()
-		if !publicAuthLimiter.allow(ip) {
+		if !limiter.allow(ip) {
 			c.Error(&apperrors.AppError{
 				Code:     apperrors.ErrTooManyRequests,
 				Message:  "too many requests; please retry shortly",

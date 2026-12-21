@@ -444,13 +444,29 @@ func (c *WeComAuthConfig) IsAdmin(userid string) bool {
 }
 
 // PasswordLoginDisabled reports whether the password login entry should be
-// turned off. It only turns off when WeCom login is on, there is at least one
-// allowed admin, and password login was not explicitly kept.
+// turned off. It only turns off when WeCom login is completely configured —
+// the switch, every field the WeCom handshake needs, an existing target
+// tenant and at least one allowed admin — and password login was not
+// explicitly kept. A half-configured deployment (wrong secret, unparsable
+// tenant id, missing corp id / redirect URI) would fail every WeCom login,
+// so it keeps password login and the operator can still get in.
 func (c *WeComAuthConfig) PasswordLoginDisabled() bool {
-	if c == nil {
+	if c == nil || !c.IsEnabled() || c.PasswordLoginEnabled {
 		return false
 	}
-	return c.IsEnabled() && len(c.AdminUserIDs) > 0 && !c.PasswordLoginEnabled
+	if c.TenantID == 0 {
+		return false
+	}
+	if strings.TrimSpace(c.CorpID) == "" || strings.TrimSpace(c.AgentID) == "" ||
+		strings.TrimSpace(c.RedirectURI) == "" || strings.TrimSpace(c.Secret) == "" {
+		return false
+	}
+	for _, id := range c.AdminUserIDs {
+		if strings.TrimSpace(id) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // BaseURL returns the WeCom API base URL, defaulting to the official one.

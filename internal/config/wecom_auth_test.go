@@ -27,16 +27,44 @@ func TestApplyWeComAuthEnvOverrides(t *testing.T) {
 }
 
 func TestWeComAuthPasswordLoginDisabled(t *testing.T) {
+	// complete is a deployment that can actually complete a WeCom login.
+	complete := func() *WeComAuthConfig {
+		return &WeComAuthConfig{
+			Enable:       true,
+			CorpID:       "ww1",
+			AgentID:      "1000002",
+			Secret:       "s3cret",
+			RedirectURI:  "https://kb.example.com/login",
+			TenantID:     10000,
+			AdminUserIDs: []string{"alice"},
+		}
+	}
+	without := func(mutate func(*WeComAuthConfig)) *WeComAuthConfig {
+		cfg := complete()
+		mutate(cfg)
+		return cfg
+	}
 	cases := []struct {
 		name string
 		cfg  *WeComAuthConfig
 		want bool
 	}{
 		{"nil", nil, false},
-		{"disabled", &WeComAuthConfig{Enable: false, AdminUserIDs: []string{"a"}}, false},
-		{"no admins", &WeComAuthConfig{Enable: true}, false},
-		{"enabled", &WeComAuthConfig{Enable: true, AdminUserIDs: []string{"a"}}, true},
-		{"password kept", &WeComAuthConfig{Enable: true, AdminUserIDs: []string{"a"}, PasswordLoginEnabled: true}, false},
+		{"disabled", without(func(c *WeComAuthConfig) { c.Enable = false }), false},
+		{"no admins", without(func(c *WeComAuthConfig) { c.AdminUserIDs = nil }), false},
+		{"blank admins only", without(func(c *WeComAuthConfig) { c.AdminUserIDs = []string{"", "  "} }), false},
+		{"enabled", complete(), true},
+		{"password kept", without(func(c *WeComAuthConfig) { c.PasswordLoginEnabled = true }), false},
+		{"no corp id", without(func(c *WeComAuthConfig) { c.CorpID = "" }), false},
+		{"blank corp id", without(func(c *WeComAuthConfig) { c.CorpID = "  " }), false},
+		{"no agent id", without(func(c *WeComAuthConfig) { c.AgentID = "" }), false},
+		{"blank agent id", without(func(c *WeComAuthConfig) { c.AgentID = " " }), false},
+		{"no redirect uri", without(func(c *WeComAuthConfig) { c.RedirectURI = "" }), false},
+		{"blank redirect uri", without(func(c *WeComAuthConfig) { c.RedirectURI = " " }), false},
+		{"no secret", without(func(c *WeComAuthConfig) { c.Secret = "" }), false},
+		{"blank secret", without(func(c *WeComAuthConfig) { c.Secret = " " }), false},
+		{"tenant zero", without(func(c *WeComAuthConfig) { c.TenantID = 0 }), false},
+		{"one admin among blanks", without(func(c *WeComAuthConfig) { c.AdminUserIDs = []string{" ", "bob"} }), true},
 	}
 	for _, tc := range cases {
 		if got := tc.cfg.PasswordLoginDisabled(); got != tc.want {

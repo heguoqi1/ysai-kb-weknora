@@ -374,8 +374,16 @@ func (h *AuthHandler) GetWeComLoginURL(c *gin.Context) {
 
 	resp, err := h.userService.GetWeComLoginURL(ctx, mode)
 	if err != nil {
-		logger.Errorf(ctx, "Failed to build WeCom login URL: %v", err)
+		code := "wecom_error"
 		if stderrors.Is(err, service.ErrWeComDisabled) {
+			code = "wecom_disabled"
+		}
+		// The underlying error is logged next to the mapped code so a
+		// missing corp_id / agent_id / redirect_uri or a full state store
+		// is visible. Nothing in these errors carries the secret, the
+		// access token, the code or the state.
+		logger.Errorf(ctx, "Failed to build WeCom login URL: %s: %v", code, err)
+		if code == "wecom_disabled" {
 			c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "wecom_disabled"})
 			return
 		}
@@ -422,9 +430,14 @@ func (h *AuthHandler) WeComCallback(c *gin.Context) {
 		case stderrors.Is(err, service.ErrWeComAccountConflict):
 			status, code = http.StatusForbidden, "wecom_account_conflict"
 		}
-		// Log the mapped code only: the underlying error can embed the
-		// WeCom request URL, which carries the access token and the code.
-		logger.Warnf(ctx, "WeCom login failed: %s", code)
+		// Log the mapped code and the underlying error, so an operator can
+		// tell a WeCom upstream failure from a missing tenant, a failed
+		// membership write or a database error. This is safe: the WeCom
+		// client strips the request URL (which carries the access token and
+		// the code) from its transport errors and none of its error strings
+		// carry the secret, the code or the state. The request body is not
+		// logged.
+		logger.Errorf(ctx, "WeCom login failed: %s: %v", code, err)
 		c.JSON(status, gin.H{"success": false, "message": code})
 		return
 	}

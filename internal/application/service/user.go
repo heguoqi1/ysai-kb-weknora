@@ -90,7 +90,30 @@ var (
 	// not create. That account is never logged into, and a second account
 	// with the same address cannot be created.
 	ErrWeComAccountConflict = errors.New("wecom login address belongs to another account")
+	// ErrWeComReservedAccount is returned by Register when the requested
+	// username or email falls inside the namespace WeCom login provisions
+	// its accounts in (wecom_<userid> / <userid>@wecom.local). Register
+	// never creates such an account: WeCom login reuses the account at that
+	// address and grants it admin membership of the configured tenant, so
+	// a registrant holding it would become that tenant's admin.
+	ErrWeComReservedAccount = errors.New("username and email domain are reserved for WeCom login accounts")
 )
+
+// isWeComReservedIdentity reports whether username or email falls inside the
+// namespace WeCom login owns. The username prefix is matched exactly (case
+// sensitive), like the username WeCom login creates; the email domain is
+// matched case insensitively.
+func isWeComReservedIdentity(username, email string) bool {
+	if strings.HasPrefix(strings.TrimSpace(username), wecomUsername("")) {
+		return true
+	}
+	trimmed := strings.TrimSpace(email)
+	at := strings.LastIndex(trimmed, "@")
+	if at < 0 {
+		return false
+	}
+	return strings.EqualFold(trimmed[at+1:], "wecom.local")
+}
 
 // wecomStateTTL bounds how long a WeCom login state stays usable.
 const wecomStateTTL = 10 * time.Minute
@@ -172,6 +195,14 @@ func (s *userService) Register(ctx context.Context, req *types.RegisterRequest) 
 	// Validate input
 	if req.Username == "" || req.Email == "" || req.Password == "" {
 		return nil, errors.New("username, email and password are required")
+	}
+
+	// The namespace WeCom login provisions its accounts in belongs to it
+	// alone: an account registered there before the real member's first
+	// scan would be reused by WeCom login and receive that member's admin
+	// membership. Refuse before anything is read or written.
+	if isWeComReservedIdentity(req.Username, req.Email) {
+		return nil, ErrWeComReservedAccount
 	}
 
 	// Check if user already exists

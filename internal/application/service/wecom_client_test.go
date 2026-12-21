@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -81,6 +83,82 @@ func TestBuildWeComLoginURL(t *testing.T) {
 	}
 	if _, err := BuildWeComLoginURL(cfg, "sms", "st1"); err == nil {
 		t.Fatal("expected error for unknown mode")
+	}
+}
+
+func TestWeComClientGetUserIDRetriesRejectedToken(t *testing.T) {
+	for _, errCode := range []int{40014, 40001, 42001} {
+		t.Run(fmt.Sprintf("%d", errCode), func(t *testing.T) {
+			var tokenCalls, infoCalls int
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/cgi-bin/gettoken":
+					tokenCalls++
+					_ = json.NewEncoder(w).Encode(map[string]any{
+						"errcode":      0,
+						"access_token": fmt.Sprintf("tok-%d", tokenCalls),
+						"expires_in":   7200,
+					})
+				case "/cgi-bin/auth/getuserinfo":
+					infoCalls++
+					if got := r.URL.Query().Get("code"); got != "code-1" {
+						t.Errorf("code = %q, want code-1", got)
+					}
+					if infoCalls == 1 {
+						_ = json.NewEncoder(w).Encode(map[string]any{"errcode": errCode, "errmsg": "invalid access_token"})
+						return
+					}
+					if got := r.URL.Query().Get("access_token"); got != "tok-2" {
+						t.Errorf("retry used access_token %q, want the freshly fetched tok-2", got)
+					}
+					_ = json.NewEncoder(w).Encode(map[string]any{"errcode": 0, "UserId": "Alice"})
+				default:
+					t.Errorf("unexpected path %s", r.URL.Path)
+				}
+			}))
+			defer srv.Close()
+
+			c := NewWeComClient(&config.WeComAuthConfig{CorpID: "ww1", Secret: "s", APIBaseURL: srv.URL})
+			uid, err := c.GetUserID(context.Background(), "code-1")
+			if err != nil || uid != "Alice" {
+				t.Fatalf("GetUserID = %q, %v; want Alice, nil", uid, err)
+			}
+			if tokenCalls != 2 || infoCalls != 2 {
+				t.Fatalf("tokenCalls=%d infoCalls=%d, want 2 and 2", tokenCalls, infoCalls)
+			}
+		})
+	}
+}
+
+func TestWeComStateStoreCap(t *testing.T) {
+	store := newWeComStateStore(time.Hour)
+	var first string
+	for i := 0; i < wecomStateStoreMaxEntries; i++ {
+		state, err := store.Issue()
+		if err != nil {
+			t.Fatalf("Issue %d: %v", i, err)
+		}
+		if i == 0 {
+			first = state
+		}
+	}
+	if _, err := store.Issue(); !errors.Is(err, ErrWeComStateStoreFull) {
+		t.Fatalf("Issue at the cap err = %v, want ErrWeComStateStoreFull", err)
+	}
+	if len(store.states) != wecomStateStoreMaxEntries {
+		t.Fatalf("store holds %d states, want %d", len(store.states), wecomStateStoreMaxEntries)
+	}
+	if !store.Consume(first) {
+		t.Fatal("an existing state must still be consumable at the cap")
+	}
+
+	// Once the entries expire the purge frees room and Issue works again.
+	expired := time.Now().Add(-time.Minute)
+	for state := range store.states {
+		store.states[state] = expired
+	}
+	if _, err := store.Issue(); err != nil {
+		t.Fatalf("Issue after the entries expired: %v", err)
 	}
 }
 

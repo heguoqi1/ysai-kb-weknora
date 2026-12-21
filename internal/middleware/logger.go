@@ -200,7 +200,9 @@ func skipsBodyLogging(path string) bool {
 		path == "/api/v1/me/credential-vault" || strings.HasPrefix(path, "/api/v1/me/credential-vault/") ||
 		path == "/api/v1/im-channels" || strings.HasPrefix(path, "/api/v1/im-channels/") ||
 		(strings.HasPrefix(path, "/api/v1/agents/") && strings.HasSuffix(path, "/im-channels")) ||
-		strings.HasPrefix(path, "/api/v1/wechat/")
+		strings.HasPrefix(path, "/api/v1/wechat/") ||
+		// The WeCom callback body carries the single-use code and state.
+		strings.HasPrefix(path, "/api/v1/auth/wecom/")
 }
 
 // Logger middleware logs request details with request ID, input and output

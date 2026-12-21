@@ -3,10 +3,19 @@ package service
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
 )
+
+// wecomStateStoreMaxEntries caps how many live states the store holds, so a
+// caller that keeps asking for login URLs cannot grow it without bound.
+const wecomStateStoreMaxEntries = 4096
+
+// ErrWeComStateStoreFull is returned by Issue when the store already holds
+// wecomStateStoreMaxEntries states that have not expired yet.
+var ErrWeComStateStoreFull = errors.New("wecom state store is full")
 
 // wecomStateStore holds the single-use state values handed out with a WeCom
 // login URL. A state is accepted at most once and only before it expires.
@@ -22,6 +31,8 @@ func newWeComStateStore(ttl time.Duration) *wecomStateStore {
 }
 
 // Issue returns a fresh random state and drops entries that already expired.
+// When the store still holds wecomStateStoreMaxEntries live states it adds
+// nothing and returns ErrWeComStateStoreFull.
 func (s *wecomStateStore) Issue() (string, error) {
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
@@ -36,6 +47,9 @@ func (s *wecomStateStore) Issue() (string, error) {
 		if !now.Before(exp) {
 			delete(s.states, issued)
 		}
+	}
+	if len(s.states) >= wecomStateStoreMaxEntries {
+		return "", ErrWeComStateStoreFull
 	}
 	s.states[state] = now.Add(s.ttl)
 	return state, nil

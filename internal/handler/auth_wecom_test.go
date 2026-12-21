@@ -69,6 +69,7 @@ func wecomTestConfig() *config.Config {
 			AgentID:      "1000002",
 			Secret:       "s3cret",
 			RedirectURI:  "https://kb/login",
+			TenantID:     10000,
 			AdminUserIDs: []string{"alice"},
 		},
 	}
@@ -425,6 +426,11 @@ func TestPasswordLoginGate(t *testing.T) {
 		"wecom disabled":      {WeComAuth: &config.WeComAuthConfig{AdminUserIDs: []string{"alice"}}},
 		"no admin userids":    {WeComAuth: &config.WeComAuthConfig{Enable: true}},
 		"password login kept": {WeComAuth: &config.WeComAuthConfig{Enable: true, AdminUserIDs: []string{"alice"}, PasswordLoginEnabled: true}},
+		// Half-configured WeCom login fails every scan, so the gate must
+		// stay open until the section is complete.
+		"no secret":    {WeComAuth: &config.WeComAuthConfig{Enable: true, CorpID: "ww1", AgentID: "1000002", RedirectURI: "https://kb/login", TenantID: 10000, AdminUserIDs: []string{"alice"}}},
+		"tenant zero":  {WeComAuth: &config.WeComAuthConfig{Enable: true, CorpID: "ww1", AgentID: "1000002", Secret: "s3cret", RedirectURI: "https://kb/login", AdminUserIDs: []string{"alice"}}},
+		"blank admins": {WeComAuth: &config.WeComAuthConfig{Enable: true, CorpID: "ww1", AgentID: "1000002", Secret: "s3cret", RedirectURI: "https://kb/login", TenantID: 10000, AdminUserIDs: []string{" "}}},
 	}
 	for name, cfg := range open {
 		t.Run("open/"+name, func(t *testing.T) {

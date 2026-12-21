@@ -65,19 +65,35 @@ type wecomUserInfoResponse struct {
 	UserID  string `json:"UserId"`
 }
 
+// wecomTokenRejected reports whether a getuserinfo errcode means the access
+// token was refused: 40014 invalid access_token, 40001 invalid credential,
+// 42001 access_token expired. The cached token is stale (rotated secret,
+// server-side invalidation) even though it has not reached its expiry.
+func wecomTokenRejected(errCode int) bool {
+	switch errCode {
+	case 40014, 40001, 42001:
+		return true
+	default:
+		return false
+	}
+}
+
 // GetUserID exchanges the OAuth code from the login callback for the WeCom
-// userid of the member who logged in.
+// userid of the member who logged in. When WeCom rejects the cached access
+// token, the token is dropped and the call retried once with a fresh one, so
+// a rotated secret does not lock every login out until the cached token's
+// expires_in runs out.
 func (c *WeComClient) GetUserID(ctx context.Context, code string) (string, error) {
-	token, err := c.accessToken(ctx)
+	resp, err := c.getUserInfo(ctx, code)
 	if err != nil {
 		return "", err
 	}
-	var resp wecomUserInfoResponse
-	if err := c.getJSON(ctx, "/cgi-bin/auth/getuserinfo", url.Values{
-		"access_token": {token},
-		"code":         {code},
-	}, &resp); err != nil {
-		return "", fmt.Errorf("wecom getuserinfo: %w", err)
+	if wecomTokenRejected(resp.ErrCode) {
+		c.clearToken()
+		resp, err = c.getUserInfo(ctx, code)
+		if err != nil {
+			return "", err
+		}
 	}
 	if resp.ErrCode != 0 {
 		return "", fmt.Errorf("wecom getuserinfo: %d %s", resp.ErrCode, resp.ErrMsg)
@@ -86,6 +102,30 @@ func (c *WeComClient) GetUserID(ctx context.Context, code string) (string, error
 		return "", fmt.Errorf("wecom getuserinfo: response has no UserId")
 	}
 	return resp.UserID, nil
+}
+
+// getUserInfo calls auth/getuserinfo with a valid access token.
+func (c *WeComClient) getUserInfo(ctx context.Context, code string) (wecomUserInfoResponse, error) {
+	var resp wecomUserInfoResponse
+	token, err := c.accessToken(ctx)
+	if err != nil {
+		return resp, err
+	}
+	if err := c.getJSON(ctx, "/cgi-bin/auth/getuserinfo", url.Values{
+		"access_token": {token},
+		"code":         {code},
+	}, &resp); err != nil {
+		return resp, fmt.Errorf("wecom getuserinfo: %w", err)
+	}
+	return resp, nil
+}
+
+// clearToken drops the cached access token so the next call fetches a new one.
+func (c *WeComClient) clearToken() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.token = ""
+	c.tokenExp = time.Time{}
 }
 
 // accessToken returns a cached access token, fetching a new one when there
