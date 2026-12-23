@@ -31,14 +31,14 @@
           <span>{{ $t('auth.workspaceOnboarding.inviteOnlyNotice') }}</span>
         </div>
 
-        <div class="workspace-actions" :class="{ 'workspace-actions--single': !authStore.canCreateTenant }">
-          <t-button v-if="authStore.canCreateTenant" theme="primary" size="large" @click="createVisible = true">
+        <div v-if="authStore.canCreateTenant" class="workspace-actions">
+          <t-button theme="primary" size="large" @click="createVisible = true">
             <template #icon><t-icon name="add" /></template>
             {{ $t('auth.workspaceOnboarding.create') }}
           </t-button>
           <t-button
-            :theme="authStore.canCreateTenant ? 'default' : 'primary'"
-            :variant="authStore.canCreateTenant ? 'outline' : 'base'"
+            theme="default"
+            variant="outline"
             size="large"
             @click="invitationsVisible = true"
           >
@@ -62,8 +62,8 @@
       </button>
     </section>
 
-    <CreateTenantDialog v-model:visible="createVisible" @created="onTenantCreated" />
-    <MyInvitationsDialog v-model:visible="invitationsVisible" />
+    <CreateTenantDialog v-if="authStore.canCreateTenant" v-model:visible="createVisible" @created="onTenantCreated" />
+    <MyInvitationsDialog v-if="authStore.canCreateTenant" v-model:visible="invitationsVisible" />
   </main>
 </template>
 
@@ -92,7 +92,9 @@ async function loadPolicy() {
       policyLoadFailed.value = true
       return
     }
-    await authStore.fetchPendingInvitationCount()
+    if (authStore.canCreateTenant) {
+      await authStore.fetchPendingInvitationCount()
+    }
   } finally {
     policyLoading.value = false
   }
@@ -175,10 +177,6 @@ h1 {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
-}
-
-.workspace-actions--single {
-  grid-template-columns: minmax(220px, 1fr);
 }
 
 .policy-loading,

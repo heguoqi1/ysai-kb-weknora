@@ -674,7 +674,7 @@ export default {
       cancel: '取消',
       success: '已创建空间',
       failed: '空间创建失败',
-      disabled: '当前系统只允许通过邀请加入空间，不能自行创建空间。'
+      disabled: '不能自行创建空间。请把你的企业微信用户名（userid）告诉空间管理员，由管理员搜索后加入。'
     },
     switcher: {
       menuLabel: '切换空间',
@@ -766,7 +766,7 @@ export default {
       retry: '重新加载',
       inviteOnlyTitle: '等待加入工作空间',
       inviteOnlyDescription: '请把你的企业微信用户名（userid）告诉空间管理员，由管理员搜索后加入。',
-      inviteOnlyNotice: '此账户只能通过邀请加入已有空间',
+      inviteOnlyNotice: '请把你的企业微信用户名（userid）告诉空间管理员，由管理员搜索后加入。',
       help: '你现在可以创建空间，也可以稍后回来接受邀请。',
       inviteOnlyHelp: '请把你的企业微信用户名（userid）告诉空间管理员，由管理员搜索后加入。'
     }

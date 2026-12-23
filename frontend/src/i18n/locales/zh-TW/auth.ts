@@ -674,7 +674,7 @@ export default {
       cancel: '取消',
       success: '已建立空間',
       failed: '空間建立失敗',
-      disabled: '當前系統只允許透過邀請加入空間，不能自行建立空間。'
+      disabled: '不能自行建立空間。請把你的企業微信使用者名稱（userid）告訴空間管理員，由管理員搜尋後加入。'
     },
     switcher: {
       menuLabel: '切換空間',
@@ -766,7 +766,7 @@ export default {
       retry: '重新載入',
       inviteOnlyTitle: '等待加入工作空間',
       inviteOnlyDescription: '請把你的企業微信使用者名稱（userid）告訴空間管理員，由管理員搜尋後加入。',
-      inviteOnlyNotice: '此帳戶只能透過邀請加入已有空間',
+      inviteOnlyNotice: '請把你的企業微信使用者名稱（userid）告訴空間管理員，由管理員搜尋後加入。',
       help: '你現在可以建立空間，也可以稍後回來接受邀請。',
       inviteOnlyHelp: '請把你的企業微信使用者名稱（userid）告訴空間管理員，由管理員搜尋後加入。'
     }

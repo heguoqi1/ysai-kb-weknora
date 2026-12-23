@@ -104,9 +104,9 @@ export default {
       loadingPolicy: 'Checking the available workspace options…',
       policyLoadFailed: 'Workspace permissions could not be loaded. Check your connection and try again.',
       retry: 'Reload',
-      inviteOnlyTitle: 'Waiting for a workspace invitation',
+      inviteOnlyTitle: 'Waiting to join a workspace',
       inviteOnlyDescription: 'Give your WeCom username (userid) to a workspace admin so they can search for you and add you.',
-      inviteOnlyNotice: 'This account can only join an existing workspace by invitation',
+      inviteOnlyNotice: 'Give your WeCom username (userid) to a workspace admin so they can search for you and add you.',
       help: 'You can create a workspace now or return later to accept an invitation.',
       inviteOnlyHelp: 'Give your WeCom username (userid) to a workspace admin so they can search for you and add you.'
     }
@@ -158,7 +158,7 @@ export default {
       cancel: 'Cancel',
       success: 'Workspace created successfully',
       failed: 'Failed to create workspace',
-      disabled: 'This system only allows joining workspaces by invitation. You cannot create one yourself.'
+      disabled: 'You cannot create a workspace yourself. Give your WeCom username (userid) to a workspace admin so they can search for you and add you.'
     },
     details: {
       idLabel: 'Workspace ID',

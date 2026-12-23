@@ -674,7 +674,7 @@ export default {
       cancel: '취소',
       success: '워크스페이스가 생성되었습니다',
       failed: '워크스페이스 생성 실패',
-      disabled: '현재 시스템에서는 초대를 통해서만 공간에 참여할 수 있으며 직접 만들 수 없습니다.'
+      disabled: '직접 공간을 만들 수 없습니다. WeCom 사용자 이름(userid)을 공간 관리자에게 알려 주세요. 관리자가 검색한 뒤 추가합니다.'
     },
     switcher: {
       menuLabel: '워크스페이스 전환',
@@ -764,9 +764,9 @@ export default {
       loadingPolicy: '사용 가능한 공간 참여 방식을 확인하고 있습니다…',
       policyLoadFailed: '공간 권한을 불러올 수 없습니다. 네트워크를 확인한 후 다시 시도하세요.',
       retry: '다시 불러오기',
-      inviteOnlyTitle: '작업 공간 초대 대기',
+      inviteOnlyTitle: '작업 공간 참여 대기',
       inviteOnlyDescription: 'WeCom 사용자 이름(userid)을 공간 관리자에게 알려 주세요. 관리자가 검색한 뒤 추가합니다.',
-      inviteOnlyNotice: '이 계정은 초대를 통해서만 기존 공간에 참여할 수 있습니다',
+      inviteOnlyNotice: 'WeCom 사용자 이름(userid)을 공간 관리자에게 알려 주세요. 관리자가 검색한 뒤 추가합니다.',
       help: '지금 작업 공간을 만들거나 나중에 돌아와 초대를 수락할 수 있습니다.',
       inviteOnlyHelp: 'WeCom 사용자 이름(userid)을 공간 관리자에게 알려 주세요. 관리자가 검색한 뒤 추가합니다.'
     }
