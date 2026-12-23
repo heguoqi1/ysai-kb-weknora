@@ -1,25 +1,14 @@
 <template>
   <section class="user-management" :aria-label="t('system.globalSettings.userList.rowLabel')">
-    <Teleport to="#system-users-actions">
-      <div v-show="active">
-        <CreateUserDialog v-model:visible="createVisible" :active="active" @created="onUserCreated" @announced="announce">
-          <t-button variant="text" size="small" class="user-management__create"
-            :disabled="loading || busyId !== null || resetVisibleId !== null">
-            <template #icon><t-icon name="add" size="16px" /></template>
-            {{ t('system.globalSettings.createUser.action') }}
-          </t-button>
-        </CreateUserDialog>
-      </div>
-    </Teleport>
     <Teleport to="#system-users-toolbar">
       <div v-show="active" class="user-management__tools">
-        <t-input v-model="search" :disabled="locked" class="user-management__search" clearable
+        <t-input v-model="search" :disabled="rowActionBlocked" class="user-management__search" clearable
           :placeholder="t('system.globalSettings.userList.searchPlaceholder')"
           :aria-label="t('system.globalSettings.userList.searchPlaceholder')"
           @enter="applySearchNow">
           <template #prefix-icon><t-icon name="search" size="16px" /></template>
         </t-input>
-        <t-button variant="text" shape="square" :loading="loading" :disabled="locked"
+        <t-button variant="text" shape="square" :loading="loading" :disabled="rowActionBlocked"
           :title="t('system.globalSettings.userList.refresh')" :aria-label="t('system.globalSettings.userList.refresh')"
           @click="refreshUsers">
           <template #icon><t-icon name="refresh" size="16px" /></template>
@@ -58,7 +47,7 @@
               @visible-change="(v: boolean) => { if (!v && !busyId) pendingRole = null }">
               <t-select :model-value="row.is_system_admin ? 'admin' : 'user'" :options="roleOptions"
                 :aria-label="`${row.username} · ${t('system.globalSettings.userList.colRole')}`" :borderless="true"
-                class="user-management__role" :disabled="loading || locked"
+                class="user-management__role" :disabled="loading || rowActionBlocked"
                 :popup-props="{ overlayClassName: 'wk-popover user-management-role-popup' }"
                 @change="(value: unknown) => { if (value !== (row.is_system_admin ? 'admin' : 'user')) pendingRole = row }" />
             </t-popconfirm>
@@ -66,15 +55,6 @@
           <template #created="{ row }"><span class="user-management__date">{{ formatDate(row.created_at) }}</span></template>
           <template #actions="{ row }">
             <div class="user-management__actions">
-              <ResetPasswordDialog :visible="resetVisibleId === row.id" :active="active" :email="row.email"
-                @update:visible="value => { resetVisibleId = value ? row.id : null }"
-                @busy-change="resetBusy = $event" @announced="announce">
-                <t-button variant="text" class="user-management__action"
-                  :disabled="loading || busyId !== null || resetBusy || (resetVisibleId !== null && resetVisibleId !== row.id) || createVisible || row.id === authStore.currentUserId || !row.is_active"
-                  :title="t('system.globalSettings.userList.resetPassword')" :aria-label="t('system.globalSettings.userList.resetPassword')">
-                  {{ t('system.globalSettings.userList.resetPassword') }}
-                </t-button>
-              </ResetPasswordDialog>
               <t-popconfirm :visible="active && statusVisibleId === row.id" placement="left" theme="warning"
                 :popup-props="{ overlayClassName: 'wk-popover user-management-confirm-popup' }"
                 :content="t(row.is_active ? 'system.globalSettings.userList.confirmDisable' : 'system.globalSettings.userList.confirmEnable', { name: row.username })"
@@ -82,7 +62,7 @@
                 :cancel-btn="t('common.cancel')" @visible-change="(value: boolean) => { statusVisibleId = value ? row.id : null }"
                 @confirm="changeStatus(row)">
                 <t-button variant="text" class="user-management__action"
-                  :disabled="loading || locked || row.id === authStore.currentUserId"
+                  :disabled="loading || busyId !== null || row.id === authStore.currentUserId"
                   :title="t(row.is_active ? 'system.globalSettings.userList.disable' : 'system.globalSettings.userList.enable')"
                   :aria-label="t(row.is_active ? 'system.globalSettings.userList.disable' : 'system.globalSettings.userList.enable')">
                   {{ t(row.is_active ? 'system.globalSettings.userList.disable' : 'system.globalSettings.userList.enable') }}
@@ -94,12 +74,12 @@
       </div>
       <div class="user-management__pager">
         <span class="user-management__count">{{ t('system.globalSettings.userList.pageCount', { total: users.length }) }}</span>
-        <t-button variant="text" shape="square" size="small" :disabled="offset === 0 || loading || locked || hasPendingSearch"
+        <t-button variant="text" shape="square" size="small" :disabled="offset === 0 || loading || rowActionBlocked || hasPendingSearch"
           :aria-label="t('system.globalSettings.userList.prev')" :title="t('system.globalSettings.userList.prev')" @click="fetchPage(offset - limit, appliedQuery)">
           <template #icon><t-icon name="chevron-left" /></template>
         </t-button>
         <span class="user-management__page">{{ Math.floor(offset / limit) + 1 }}</span>
-        <t-button variant="text" shape="square" size="small" :disabled="!hasMore || loading || locked || hasPendingSearch"
+        <t-button variant="text" shape="square" size="small" :disabled="!hasMore || loading || rowActionBlocked || hasPendingSearch"
           :aria-label="t('system.globalSettings.userList.next')" :title="t('system.globalSettings.userList.next')" @click="fetchPage(offset + limit, appliedQuery)">
           <template #icon><t-icon name="chevron-right" /></template>
         </t-button>
@@ -114,9 +94,6 @@ import { useI18n } from 'vue-i18n'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { listAllUsers, setUserStatus, promoteUserToSystemAdmin, revokeSystemAdmin, type SystemAdminUser } from '@/api/system'
 import { useAuthStore } from '@/stores/auth'
-import CreateUserDialog from './CreateUserDialog.vue'
-import ResetPasswordDialog from './ResetPasswordDialog.vue'
-
 const SEARCH_DEBOUNCE_MS = 250
 const props = defineProps<{ active: boolean }>()
 const emit = defineEmits<{ announced: [string] }>()
@@ -133,16 +110,12 @@ const appliedQuery = ref('')
 const busyId = ref<string | null>(null)
 const pendingRole = ref<SystemAdminUser | null>(null)
 const statusVisibleId = ref<string | null>(null)
-const resetVisibleId = ref<string | null>(null)
-const resetBusy = ref(false)
-const createVisible = ref(false)
 let requestSeq = 0
 let inFlightQuery: string | null = null
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 let unmounted = false
 
-const rowActionBlocked = computed(() => busyId.value !== null || resetVisibleId.value !== null || resetBusy.value)
-const locked = computed(() => busyId.value !== null || resetVisibleId.value !== null || createVisible.value)
+const rowActionBlocked = computed(() => busyId.value !== null)
 const hasPendingSearch = computed(() => search.value.trim() !== appliedQuery.value)
 const roleOptions = computed(() => [
   { value: 'user', label: t('system.globalSettings.userList.roleUser') },
@@ -212,9 +185,6 @@ function refreshUsers() {
   const nextQuery = search.value.trim()
   void fetchPage(nextQuery !== appliedQuery.value ? 0 : offset.value, nextQuery)
 }
-function onUserCreated() {
-  void fetchPage(0, search.value.trim())
-}
 async function changeStatus(row: SystemAdminUser) {
   if (busyId.value || row.id === authStore.currentUserId) return
   busyId.value = row.id
@@ -260,13 +230,13 @@ watch(search, value => {
     void fetchPage(0, search.value.trim())
   }, SEARCH_DEBOUNCE_MS)
 })
-watch(() => locked.value || resetBusy.value, blocked => {
+watch(() => rowActionBlocked.value, blocked => {
   if (!blocked && props.active && hasPendingSearch.value && searchTimer === undefined && !loading.value && !loadError.value) {
     void fetchPage(0, search.value.trim())
   }
 })
 watch(() => props.active, active => {
-  if (active && !locked.value && !resetBusy.value) refreshUsers()
+  if (active && !rowActionBlocked.value) refreshUsers()
   if (!active) {
     clearSearchTimer()
     pendingRole.value = null

@@ -48,6 +48,7 @@ func newWeComTestRouter(h *AuthHandler) *gin.Engine {
 	r.POST("/auth/login", h.Login)
 	r.POST("/auth/register", h.Register)
 	r.POST("/auth/register-by-invite", h.RegisterByInvite)
+	r.POST("/auth/change-password", h.ChangePassword)
 	return r
 }
 
@@ -134,7 +135,7 @@ func TestGetWeComConfigDevLoginEnabled(t *testing.T) {
 
 // TestGetWeComConfigWithoutWeComSection: a deployment without wecom_auth (or
 // without any config at all) must get a well-formed "disabled" answer rather
-// than a panic, and password login must be reported as available.
+// than a panic. Password login stays closed even when WeCom is missing.
 func TestGetWeComConfigWithoutWeComSection(t *testing.T) {
 	cases := map[string]*config.Config{
 		"nil config":     nil,
@@ -157,8 +158,8 @@ func TestGetWeComConfigWithoutWeComSection(t *testing.T) {
 			if body["enabled"] != false {
 				t.Errorf("enabled = %v, want false", body["enabled"])
 			}
-			if body["password_login_enabled"] != true {
-				t.Errorf("password_login_enabled = %v, want true", body["password_login_enabled"])
+			if body["password_login_enabled"] != false {
+				t.Errorf("password_login_enabled = %v, want false", body["password_login_enabled"])
 			}
 			if body["dev_login_enabled"] != false {
 				t.Errorf("dev_login_enabled = %v, want false", body["dev_login_enabled"])
@@ -424,55 +425,57 @@ func TestWeComCallbackUnsuccessfulLogin(t *testing.T) {
 	}
 }
 
-// TestPasswordLoginGate: with WeCom login on and at least one admin, every
-// password entry point answers 403 before touching the request body. With no
-// WeCom section the gate is open, so a rollback never locks everyone out.
+// TestPasswordLoginGate: every password entry point answers 403 before
+// touching the request body, regardless of whether WeCom is configured.
 func TestPasswordLoginGate(t *testing.T) {
-	paths := []string{"/auth/login", "/auth/register", "/auth/register-by-invite"}
-	t.Run("disabled", func(t *testing.T) {
-		h := NewAuthHandler(wecomTestConfig(), &stubWeComUserService{}, nil, nil, nil)
-		r := newWeComTestRouter(h)
-		for _, path := range paths {
-			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{}`))
-			req.Header.Set("Content-Type", "application/json")
-			w := httptest.NewRecorder()
-			r.ServeHTTP(w, req)
-
-			if w.Code != http.StatusForbidden {
-				t.Fatalf("%s: status = %d, want 403 (body=%q)", path, w.Code, w.Body.String())
-			}
-			body := decodeWeComBody(t, w)
-			if body["success"] != false || body["message"] != "password_login_disabled" {
-				t.Errorf("%s: body = %v, want success=false message=password_login_disabled", path, body)
-			}
-		}
-	})
-
-	open := map[string]*config.Config{
+	routes := []struct {
+		path    string
+		message string
+	}{
+		{"/auth/login", "password_login_disabled"},
+		{"/auth/register", "password_register_disabled"},
+		{"/auth/register-by-invite", "password_register_disabled"},
+		{"/auth/change-password", "password_reset_disabled"},
+	}
+	cfgs := map[string]*config.Config{
+		"complete wecom":      wecomTestConfig(),
 		"nil config":          nil,
 		"nil wecom_auth":      {},
 		"wecom disabled":      {WeComAuth: &config.WeComAuthConfig{AdminUserIDs: []string{"alice"}}},
 		"no admin userids":    {WeComAuth: &config.WeComAuthConfig{Enable: true}},
 		"password login kept": {WeComAuth: &config.WeComAuthConfig{Enable: true, AdminUserIDs: []string{"alice"}, PasswordLoginEnabled: true}},
-		// Half-configured WeCom login fails every scan, so the gate must
-		// stay open until the section is complete.
-		"no secret":    {WeComAuth: &config.WeComAuthConfig{Enable: true, CorpID: "ww1", AgentID: "1000002", RedirectURI: "https://kb/login", TenantID: 10000, AdminUserIDs: []string{"alice"}}},
-		"tenant zero":  {WeComAuth: &config.WeComAuthConfig{Enable: true, CorpID: "ww1", AgentID: "1000002", Secret: "s3cret", RedirectURI: "https://kb/login", AdminUserIDs: []string{"alice"}}},
-		"blank admins": {WeComAuth: &config.WeComAuthConfig{Enable: true, CorpID: "ww1", AgentID: "1000002", Secret: "s3cret", RedirectURI: "https://kb/login", TenantID: 10000, AdminUserIDs: []string{" "}}},
+		"no secret":           {WeComAuth: &config.WeComAuthConfig{Enable: true, CorpID: "ww1", AgentID: "1000002", RedirectURI: "https://kb/login", TenantID: 10000, AdminUserIDs: []string{"alice"}}},
+		"tenant zero":         {WeComAuth: &config.WeComAuthConfig{Enable: true, CorpID: "ww1", AgentID: "1000002", Secret: "s3cret", RedirectURI: "https://kb/login", AdminUserIDs: []string{"alice"}}},
+		"blank admins":        {WeComAuth: &config.WeComAuthConfig{Enable: true, CorpID: "ww1", AgentID: "1000002", Secret: "s3cret", RedirectURI: "https://kb/login", TenantID: 10000, AdminUserIDs: []string{" "}}},
 	}
-	for name, cfg := range open {
-		t.Run("open/"+name, func(t *testing.T) {
+	for name, cfg := range cfgs {
+		t.Run(name, func(t *testing.T) {
 			h := NewAuthHandler(cfg, &stubWeComUserService{}, nil, nil, nil)
 			r := newWeComTestRouter(h)
-			for _, path := range paths {
-				req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{}`))
+			for _, route := range routes {
+				req := httptest.NewRequest(http.MethodPost, route.path, strings.NewReader(`{}`))
 				req.Header.Set("Content-Type", "application/json")
 				w := httptest.NewRecorder()
 				r.ServeHTTP(w, req)
 
-				if w.Code == http.StatusForbidden {
-					t.Fatalf("%s: status = 403, want the gate open (body=%q)", path, w.Body.String())
+				if w.Code != http.StatusForbidden {
+					t.Fatalf("%s: status = %d, want 403 (body=%q)", route.path, w.Code, w.Body.String())
 				}
+				body := decodeWeComBody(t, w)
+				if body["success"] != false || body["message"] != route.message {
+					t.Errorf("%s: body = %v, want success=false message=%s", route.path, body, route.message)
+				}
+			}
+
+			req := httptest.NewRequest(http.MethodGet, "/auth/wecom/config", nil)
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			if w.Code != http.StatusOK {
+				t.Fatalf("wecom config status = %d, want 200 (body=%q)", w.Code, w.Body.String())
+			}
+			body := decodeWeComBody(t, w)
+			if body["password_login_enabled"] != false {
+				t.Errorf("password_login_enabled = %v, want false", body["password_login_enabled"])
 			}
 		})
 	}

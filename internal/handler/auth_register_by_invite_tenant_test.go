@@ -82,14 +82,12 @@ func TestRegisterByInviteRestoresTenantlessAccountWhenInviteExpiresDuringRegistr
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
-	if w.Code != http.StatusGone {
-		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("status=%d body=%s, want 403", w.Code, w.Body.String())
 	}
-	if users.updatedTenant != 0 {
-		t.Fatalf("updated tenant=%d, want tenantless rollback", users.updatedTenant)
-	}
-	if len(users.updateCalls) != 2 || users.updateCalls[0] != 42 || users.updateCalls[1] != 0 {
-		t.Fatalf("update calls=%v, want [42 0]", users.updateCalls)
+	if users.registeredMode != "" || users.updatedTenant != 0 || len(users.updateCalls) != 0 {
+		t.Fatalf("closed invite register must not create or update a user: mode=%q tenant=%d updates=%v",
+			users.registeredMode, users.updatedTenant, users.updateCalls)
 	}
 }
 
@@ -115,14 +113,12 @@ func TestRegisterByInviteUsesInvitedTenantWithoutPersonalTenant(t *testing.T) {
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
-	if w.Code != http.StatusCreated {
-		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("status=%d body=%s, want 403", w.Code, w.Body.String())
 	}
-	if users.registeredMode != types.TenantProvisioningTenantless {
-		t.Fatalf("register mode=%q, want tenantless", users.registeredMode)
-	}
-	if users.updatedTenant != 42 {
-		t.Fatalf("updated tenant=%d, want 42", users.updatedTenant)
+	if users.registeredMode != "" || users.updatedTenant != 0 {
+		t.Fatalf("closed invite register must not create an account: mode=%q tenant=%d",
+			users.registeredMode, users.updatedTenant)
 	}
 }
 
@@ -145,8 +141,8 @@ func TestRegisterByInviteRejectsSimplePasswordWhenComplexEnabled(t *testing.T) {
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("status=%d body=%s, want 400", w.Code, w.Body.String())
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("status=%d body=%s, want 403", w.Code, w.Body.String())
 	}
 	if users.registeredMode != "" {
 		t.Fatalf("Register was called with mode=%q", users.registeredMode)
@@ -160,13 +156,13 @@ func TestRegisterByInviteRegistrationModes(t *testing.T) {
 		lookupErr error
 		want      int
 	}{
-		{"open", config.AuthRegistrationModeSelfServe, nil, http.StatusCreated},
-		{"invited", config.AuthRegistrationModeInviteRegister, nil, http.StatusCreated},
+		{"open", config.AuthRegistrationModeSelfServe, nil, http.StatusForbidden},
+		{"invited", config.AuthRegistrationModeInviteRegister, nil, http.StatusForbidden},
 		{"disabled", config.AuthRegistrationModeInviteOnly, nil, http.StatusForbidden},
 		{"unknown mode", "invalid", nil, http.StatusForbidden},
-		{"invalid invitation", config.AuthRegistrationModeInviteRegister, errors.New("invalid"), http.StatusGone},
-		{"expired invitation", config.AuthRegistrationModeInviteRegister, errors.New("expired"), http.StatusGone},
-		{"revoked invitation", config.AuthRegistrationModeInviteRegister, errors.New("revoked"), http.StatusGone},
+		{"invalid invitation", config.AuthRegistrationModeInviteRegister, errors.New("invalid"), http.StatusForbidden},
+		{"expired invitation", config.AuthRegistrationModeInviteRegister, errors.New("expired"), http.StatusForbidden},
+		{"revoked invitation", config.AuthRegistrationModeInviteRegister, errors.New("revoked"), http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			users := &invitedRegistrationUserService{}
@@ -187,12 +183,7 @@ func TestRegisterByInviteRegistrationModes(t *testing.T) {
 			if w.Code != tc.want {
 				t.Fatalf("status=%d, want %d body=%s", w.Code, tc.want, w.Body.String())
 			}
-			if tc.want == http.StatusCreated {
-				if users.registeredMode != types.TenantProvisioningTenantless || users.updatedTenant != 42 {
-					t.Fatalf("expected account in invited tenant only: mode=%q tenant=%d",
-						users.registeredMode, users.updatedTenant)
-				}
-			} else if users.registeredMode != "" {
+			if users.registeredMode != "" {
 				t.Fatal("rejected registration must not create an account")
 			}
 		})

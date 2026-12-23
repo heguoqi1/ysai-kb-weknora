@@ -123,10 +123,8 @@ func (h *AuthHandler) LookupInvitationByToken(c *gin.Context) {
 //
 // RegisterByInvite requires both an enabled registration mode and a valid token.
 func (h *AuthHandler) RegisterByInvite(c *gin.Context) {
-	if h.passwordLoginDisabled() {
-		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "password_login_disabled"})
-		return
-	}
+	c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "password_register_disabled"})
+	return
 	ctx := c.Request.Context()
 
 	mode := h.resolveRegistrationMode(ctx)

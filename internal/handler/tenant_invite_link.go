@@ -67,6 +67,8 @@ type createInviteLinkRequest struct {
 // @Security     Bearer
 // @Router       /tenants/{id}/invite-links [post]
 func (h *TenantInvitationHandler) CreateInviteLink(c *gin.Context) {
+	c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "invitation_create_disabled"})
+	return
 	ctx := c.Request.Context()
 	tenantID, ok := parseTenantIDFromPath(c)
 	if !ok {

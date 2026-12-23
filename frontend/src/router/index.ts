@@ -59,13 +59,7 @@ const router = createRouter({
     {
       path: "/register",
       name: "registerByInvite",
-      // Share-link landing page reuses the Login form: the same Vue
-      // component renders both modes and detects ?token=xxx on mount
-      // to switch into invite-register flow. Avoids a parallel page
-      // that would duplicate the OIDC / language-switch / styling
-      // surface for one extra field.
-      component: () => import("../views/auth/Login.vue"),
-      meta: { requiresAuth: false, requiresInit: false }
+      redirect: "/login",
     },
     {
       path: "/onboarding/workspace",

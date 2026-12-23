@@ -1757,6 +1757,8 @@ type ResetUserPasswordRequest struct {
 // @Failure      404  {object}  map[string]interface{}  "User not found"
 // @Router       /system/admin/users/reset-password [post]
 func (h *SystemHandler) ResetUserPassword(c *gin.Context) {
+	c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "password_reset_disabled"})
+	return
 	ctx := logger.CloneContext(c.Request.Context())
 
 	var req ResetUserPasswordRequest
@@ -1832,6 +1834,8 @@ type CreateSystemUserResponse struct {
 // @Failure      500  {object}  map[string]interface{}  "Internal error"
 // @Router       /system/admin/users/create [post]
 func (h *SystemHandler) CreateSystemUser(c *gin.Context) {
+	c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "password_register_disabled"})
+	return
 	ctx := logger.CloneContext(c.Request.Context())
 
 	var req types.AdminCreateUserRequest

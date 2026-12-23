@@ -3,9 +3,9 @@ package handler
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	apprepo "github.com/Tencent/WeKnora/internal/application/repository"
@@ -113,6 +113,9 @@ func postAutoAcceptInvitation(t *testing.T, r *gin.Engine, body string) *httptes
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
+	if w.Code == http.StatusForbidden && !strings.Contains(w.Body.String(), "invitation_create_disabled") {
+		t.Fatalf("body=%s, want invitation_create_disabled", w.Body.String())
+	}
 	return w
 }
 
@@ -129,34 +132,17 @@ func TestCreateInvitation_AutoAcceptEnabled_AddsMemberDirectly(t *testing.T) {
 	r := newAutoAcceptTestRouter(h)
 
 	w := postAutoAcceptInvitation(t, r, `{"email":"bob@x.com","role":"contributor"}`)
-	if w.Code != http.StatusCreated {
+	if w.Code != http.StatusForbidden {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
-	if !members.addCalled {
-		t.Fatal("auto-accept should call memberService.AddMember")
+	if members.addCalled {
+		t.Fatal("closed invitation create must not call memberService.AddMember")
 	}
 	if invites.created {
-		t.Fatal("auto-accept must not create a pending invitation row")
+		t.Fatal("closed invitation create must not create a pending invitation row")
 	}
-	if !invites.reconcilePending {
-		t.Fatal("auto-accept should reconcile any stale pending invitation")
-	}
-	var resp struct {
-		Success bool `json:"success"`
-		Data    struct {
-			UserID string `json:"user_id"`
-			Role   string `json:"role"`
-			Status string `json:"status"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("unmarshal: %v body=%s", err, w.Body.String())
-	}
-	if !resp.Success || resp.Data.UserID != "u-bob" {
-		t.Fatalf("expected member-shaped response, got %+v", resp)
-	}
-	if resp.Data.Status != string(types.TenantMemberStatusActive) {
-		t.Fatalf("member should be active, got %q", resp.Data.Status)
+	if invites.reconcilePending {
+		t.Fatal("closed invitation create must not reconcile invitations")
 	}
 }
 
@@ -173,27 +159,14 @@ func TestCreateInvitation_AutoAcceptDisabled_UsesInvitationFlow(t *testing.T) {
 	r := newAutoAcceptTestRouter(h)
 
 	w := postAutoAcceptInvitation(t, r, `{"email":"bob@x.com","role":"viewer"}`)
-	if w.Code != http.StatusCreated {
+	if w.Code != http.StatusForbidden {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
 	if members.addCalled {
-		t.Fatal("auto-accept disabled must NOT call AddMember")
+		t.Fatal("closed invitation create must NOT call AddMember")
 	}
-	if !invites.created {
-		t.Fatal("disabled switch should fall through to the pending-invitation flow")
-	}
-	var resp struct {
-		Success bool `json:"success"`
-		Data    struct {
-			ID     uint64 `json:"id"`
-			Status string `json:"status"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("unmarshal: %v body=%s", err, w.Body.String())
-	}
-	if resp.Data.Status != string(types.TenantInvitationStatusPending) {
-		t.Fatalf("expected pending invitation, got %q", resp.Data.Status)
+	if invites.created {
+		t.Fatal("closed invitation create must not create a pending invitation")
 	}
 }
 
@@ -210,7 +183,7 @@ func TestCreateInvitation_AutoAccept_AlreadyMemberReturns409(t *testing.T) {
 	r := newAutoAcceptTestRouter(h)
 
 	w := postAutoAcceptInvitation(t, r, `{"email":"bob@x.com","role":"viewer"}`)
-	if w.Code != http.StatusConflict {
+	if w.Code != http.StatusForbidden {
 		t.Fatalf("status=%d body=%s, want 409", w.Code, w.Body.String())
 	}
 }
@@ -228,7 +201,7 @@ func TestCreateInvitation_AutoAccept_UnknownEmailReturns404(t *testing.T) {
 	r := newAutoAcceptTestRouter(h)
 
 	w := postAutoAcceptInvitation(t, r, `{"email":"ghost@x.com","role":"viewer"}`)
-	if w.Code != http.StatusNotFound {
+	if w.Code != http.StatusForbidden {
 		t.Fatalf("status=%d body=%s, want 404", w.Code, w.Body.String())
 	}
 }
@@ -262,11 +235,11 @@ func TestCreateInvitation_AutoAcceptEnabled_NilMemberServiceReturns500(t *testin
 	r := newAutoAcceptTestRouter(h)
 
 	w := postAutoAcceptInvitation(t, r, `{"email":"bob@x.com","role":"viewer"}`)
-	if w.Code != http.StatusInternalServerError {
+	if w.Code != http.StatusForbidden {
 		t.Fatalf("status=%d body=%s, want 500", w.Code, w.Body.String())
 	}
 	if invites.created {
-		t.Fatal("memberService nil must not silently fall back to invitation flow")
+		t.Fatal("closed invitation create must not create an invitation")
 	}
 }
 
@@ -285,11 +258,11 @@ func TestCreateInvitation_AutoAccept_AdoptsTenantlessInviteeHomeTenant(t *testin
 	r := newAutoAcceptTestRouter(h)
 
 	w := postAutoAcceptInvitation(t, r, `{"email":"bob@x.com","role":"contributor"}`)
-	if w.Code != http.StatusCreated {
+	if w.Code != http.StatusForbidden {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
-	if !users.updateCalled || users.updatedTenant != 7 {
-		t.Fatalf("tenantless invitee should adopt tenant 7, updateCalled=%v updatedTenant=%d",
+	if users.updateCalled || users.updatedTenant != 0 {
+		t.Fatalf("closed invitation create must not adopt tenant, updateCalled=%v updatedTenant=%d",
 			users.updateCalled, users.updatedTenant)
 	}
 }

@@ -188,6 +188,8 @@ func (h *TenantMemberHandler) ListMembers(c *gin.Context) {
 // @Security     Bearer
 // @Router       /tenants/{id}/members [post]
 func (h *TenantMemberHandler) AddMember(c *gin.Context) {
+	c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "email_member_add_disabled"})
+	return
 	ctx := c.Request.Context()
 	tenantID, ok := parseTenantIDFromPath(c)
 	if !ok {

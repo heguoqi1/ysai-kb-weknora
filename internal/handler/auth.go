@@ -178,10 +178,8 @@ func (h *SystemHandler) complexPasswordEnabled(ctx context.Context) bool {
 // @Failure      403      {object}  errors.AppError  "注册功能已禁用"
 // @Router       /auth/register [post]
 func (h *AuthHandler) Register(c *gin.Context) {
-	if h.passwordLoginDisabled() {
-		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "password_login_disabled"})
-		return
-	}
+	c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "password_register_disabled"})
+	return
 	ctx := c.Request.Context()
 
 	logger.Info(ctx, "Start user registration")
@@ -262,10 +260,8 @@ func (h *AuthHandler) Register(c *gin.Context) {
 // @Failure      401      {object}  errors.AppError  "认证失败"
 // @Router       /auth/login [post]
 func (h *AuthHandler) Login(c *gin.Context) {
-	if h.passwordLoginDisabled() {
-		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "password_login_disabled"})
-		return
-	}
+	c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "password_login_disabled"})
+	return
 	ctx := c.Request.Context()
 
 	logger.Info(ctx, "Start user login")
@@ -309,12 +305,10 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.NewAuthLoginResponse(response))
 }
 
-// passwordLoginDisabled reports whether the password entry points must be
-// closed in favour of WeCom scan-to-login. The decision itself lives in
-// config.WeComAuthConfig so the gate and /auth/wecom/config can never
-// disagree, and so an unconfigured deployment keeps password login.
+// passwordLoginDisabled reports whether the password entry points are closed.
+// Email/password login is permanently off.
 func (h *AuthHandler) passwordLoginDisabled() bool {
-	return h.configInfo != nil && h.configInfo.WeComAuth.PasswordLoginDisabled()
+	return true
 }
 
 // GetWeComConfig returns the public WeCom login settings the login page
@@ -346,7 +340,7 @@ func (h *AuthHandler) GetWeComConfig(c *gin.Context) {
 		"corp_id":                corpID,
 		"agent_id":               agentID,
 		"redirect_uri":           redirectURI,
-		"password_login_enabled": !cfg.PasswordLoginDisabled(),
+		"password_login_enabled": false,
 		"dev_login_enabled":      devLoginEnabled,
 	})
 }
@@ -979,6 +973,8 @@ func (h *AuthHandler) UpdateMyPreferences(c *gin.Context) {
 // @Security     Bearer
 // @Router       /auth/change-password [post]
 func (h *AuthHandler) ChangePassword(c *gin.Context) {
+	c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "password_reset_disabled"})
+	return
 	ctx := c.Request.Context()
 
 	logger.Info(ctx, "Start password change")

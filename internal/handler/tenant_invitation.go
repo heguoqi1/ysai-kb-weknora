@@ -263,6 +263,8 @@ func (h *TenantInvitationHandler) ListTenantInvitations(c *gin.Context) {
 // @Security     Bearer
 // @Router       /tenants/{id}/invitations [post]
 func (h *TenantInvitationHandler) CreateInvitation(c *gin.Context) {
+	c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "invitation_create_disabled"})
+	return
 	ctx := c.Request.Context()
 	tenantID, ok := parseTenantIDFromPath(c)
 	if !ok {

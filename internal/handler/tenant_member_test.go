@@ -326,8 +326,11 @@ func TestTenantMember_AddMember_HappyPath(t *testing.T) {
 
 	body := map[string]any{"email": "bob@x.com", "role": "contributor"}
 	w := doJSON(t, memberTestRouter(h), http.MethodPost, "/tenants/1/members", body, caller)
-	if w.Code != http.StatusCreated {
-		t.Fatalf("expected 201, got %d body=%s", w.Code, w.Body.String())
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403, got %d body=%s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), "email_member_add_disabled") {
+		t.Fatalf("body=%s, want email_member_add_disabled", w.Body.String())
 	}
 }
 
@@ -344,8 +347,8 @@ func TestTenantMember_AddMember_UnknownEmailReturns404(t *testing.T) {
 
 	body := map[string]any{"email": "ghost@x.com", "role": "viewer"}
 	w := doJSON(t, memberTestRouter(h), http.MethodPost, "/tenants/1/members", body, "u-owner")
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("unknown email must surface as 404, got %d body=%s", w.Code, w.Body.String())
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("email member add must 403, got %d body=%s", w.Code, w.Body.String())
 	}
 }
 
@@ -364,8 +367,8 @@ func TestTenantMember_AddMember_DuplicateMaps409(t *testing.T) {
 
 	body := map[string]any{"email": "bob@x.com", "role": "contributor"}
 	w := doJSON(t, memberTestRouter(h), http.MethodPost, "/tenants/1/members", body, "u-owner")
-	if w.Code != http.StatusConflict {
-		t.Fatalf("duplicate must surface as 409, got %d", w.Code)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("email member add must 403, got %d", w.Code)
 	}
 }
 
@@ -382,11 +385,11 @@ func TestTenantMember_AddMember_InvalidRoleRejectedUpfront(t *testing.T) {
 
 	body := map[string]any{"email": "bob@x.com", "role": "wizard"}
 	w := doJSON(t, memberTestRouter(h), http.MethodPost, "/tenants/1/members", body, "u-owner")
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("invalid role must 400, got %d", w.Code)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("email member add must 403, got %d", w.Code)
 	}
 	if called {
-		t.Fatalf("user lookup must not run for invalid role")
+		t.Fatalf("user lookup must not run when email member add is closed")
 	}
 }
 
@@ -766,10 +769,10 @@ func TestTenantMember_AddMember_SyntheticCallerLeavesInvitedByNull(t *testing.T)
 	h := newTestMemberHandler(ms, us)
 	body := map[string]any{"email": "bob@x.com", "role": "contributor"}
 	w := doJSON(t, memberTestRouter(h), http.MethodPost, "/tenants/1/members", body, "system-1")
-	if w.Code != http.StatusCreated {
-		t.Fatalf("expected 201, got %d body=%s", w.Code, w.Body.String())
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403, got %d body=%s", w.Code, w.Body.String())
 	}
 	if captured.invited != nil {
-		t.Fatalf("invited_by must be nil for synthetic caller; got %q", *captured.invited)
+		t.Fatalf("closed email member add must not call AddMember; invited_by=%q", *captured.invited)
 	}
 }

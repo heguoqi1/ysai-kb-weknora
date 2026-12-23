@@ -121,11 +121,14 @@ func TestRegister_SelfServeAllowsRegistration(t *testing.T) {
 	}, us, nil, nil, nil)
 
 	w := doRegister(t, newRegisterTestRouter(h), validRegisterBody())
-	if w.Code != http.StatusCreated {
-		t.Fatalf("self_serve must allow registration, got %d body=%s", w.Code, w.Body.String())
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("password register must return 403, got %d body=%s", w.Code, w.Body.String())
 	}
-	if !called {
-		t.Fatalf("UserService.Register should have been invoked")
+	if called {
+		t.Fatalf("UserService.Register must not be called when password register is closed")
+	}
+	if !strings.Contains(w.Body.String(), "password_register_disabled") {
+		t.Fatalf("body=%s, want password_register_disabled", w.Body.String())
 	}
 }
 
@@ -146,8 +149,8 @@ func TestRegister_TenantlessProvisioningFromConfig(t *testing.T) {
 	}, us, nil, nil, nil)
 
 	w := doRegister(t, newRegisterTestRouter(h), validRegisterBody())
-	if w.Code != http.StatusCreated {
-		t.Fatalf("tenantless self-serve registration got %d body=%s", w.Code, w.Body.String())
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("password register must return 403, got %d body=%s", w.Code, w.Body.String())
 	}
 }
 
@@ -185,8 +188,8 @@ func TestRegister_NilAuthConfigDoesNotPanic(t *testing.T) {
 	h := NewAuthHandler(&config.Config{}, us, nil, nil, nil)
 
 	w := doRegister(t, newRegisterTestRouter(h), validRegisterBody())
-	if w.Code != http.StatusCreated {
-		t.Fatalf("nil Auth config must fall back to allow, got %d body=%s", w.Code, w.Body.String())
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("nil Auth config must still close password register, got %d body=%s", w.Code, w.Body.String())
 	}
 }
 
@@ -214,13 +217,12 @@ func TestRegister_PreservesPasswordBytes(t *testing.T) {
 	body := validRegisterBody()
 	body["password"] = originalPassword
 	w := doRegister(t, newRegisterTestRouter(h), body)
-	if w.Code != http.StatusCreated {
-		t.Fatalf("registration with control chars in password must succeed, got %d body=%s",
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("password register must return 403, got %d body=%s",
 			w.Code, w.Body.String())
 	}
-	if gotPassword != originalPassword {
-		t.Fatalf("password mutated before UserService.Register:\n  got  %q\n  want %q",
-			gotPassword, originalPassword)
+	if gotPassword != "" {
+		t.Fatalf("closed register must not reach UserService.Register, got password %q", gotPassword)
 	}
 }
 
@@ -277,13 +279,11 @@ func TestRegistrationModeChangesApplyImmediately(t *testing.T) {
 			req.Header.Set("Content-Type", "application/json")
 			w := httptest.NewRecorder()
 			r.ServeHTTP(w, req)
-			want := http.StatusForbidden
-			if mode == config.AuthRegistrationModeSelfServe ||
-				(mode == config.AuthRegistrationModeInviteRegister && path == "/auth/register-by-invite") {
-				want = http.StatusCreated
+			if w.Code != http.StatusForbidden {
+				t.Fatalf("mode=%s path=%s status=%d want=403 body=%s", mode, path, w.Code, w.Body.String())
 			}
-			if w.Code != want {
-				t.Fatalf("mode=%s path=%s status=%d want=%d body=%s", mode, path, w.Code, want, w.Body.String())
+			if !strings.Contains(w.Body.String(), "password_register_disabled") {
+				t.Fatalf("mode=%s path=%s body=%s, want password_register_disabled", mode, path, w.Body.String())
 			}
 		}
 	}

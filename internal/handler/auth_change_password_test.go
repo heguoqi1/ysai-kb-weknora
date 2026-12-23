@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -89,20 +90,12 @@ func TestChangePassword_MapsInvalidOldPasswordDetail(t *testing.T) {
 		"old_password": "wrong",
 		"new_password": "NewSecure9",
 	})
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want %d body=%s", w.Code, http.StatusBadRequest, w.Body.String())
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want %d body=%s", w.Code, http.StatusForbidden, w.Body.String())
 	}
 
-	var resp struct {
-		Error struct {
-			Details string `json:"details"`
-		} `json:"error"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if resp.Error.Details != service.DetailInvalidOldPassword {
-		t.Fatalf("details = %q, want %q", resp.Error.Details, service.DetailInvalidOldPassword)
+	if !strings.Contains(w.Body.String(), "password_reset_disabled") {
+		t.Fatalf("body=%s, want password_reset_disabled", w.Body.String())
 	}
 }
 
@@ -122,20 +115,12 @@ func TestChangePassword_MapsSamePasswordDetail(t *testing.T) {
 		"old_password": "OldSecure9",
 		"new_password": "OldSecure9",
 	})
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want %d body=%s", w.Code, http.StatusBadRequest, w.Body.String())
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want %d body=%s", w.Code, http.StatusForbidden, w.Body.String())
 	}
 
-	var resp struct {
-		Error struct {
-			Details string `json:"details"`
-		} `json:"error"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if resp.Error.Details != service.DetailSamePassword {
-		t.Fatalf("details = %q, want %q", resp.Error.Details, service.DetailSamePassword)
+	if !strings.Contains(w.Body.String(), "password_reset_disabled") {
+		t.Fatalf("body=%s, want password_reset_disabled", w.Body.String())
 	}
 }
 
@@ -155,19 +140,11 @@ func TestChangePassword_MapsPasswordPolicyDetail(t *testing.T) {
 		"old_password": "OldSecure9",
 		"new_password": "NewSecure9",
 	})
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want %d body=%s", w.Code, http.StatusBadRequest, w.Body.String())
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want %d body=%s", w.Code, http.StatusForbidden, w.Body.String())
 	}
 
-	var resp struct {
-		Error struct {
-			Details string `json:"details"`
-		} `json:"error"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if resp.Error.Details != service.DetailPasswordPolicy {
-		t.Fatalf("details = %q, want %q", resp.Error.Details, service.DetailPasswordPolicy)
+	if !strings.Contains(w.Body.String(), "password_reset_disabled") {
+		t.Fatalf("body=%s, want password_reset_disabled", w.Body.String())
 	}
 }

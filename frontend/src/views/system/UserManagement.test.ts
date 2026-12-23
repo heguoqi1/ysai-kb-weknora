@@ -239,38 +239,6 @@ test('clamps empty upper page, refreshes on user creation while dialog stays ope
   await flush()
   assert.equal(vm.offset, 0)
   assert.equal(vm.users.length, 20)
-
-  // CreateUserDialog emits @created while createVisible is still true (password reveal step).
-  vm.createVisible = true
-  const beforeCreateCalls = calls.length
-  vm.onUserCreated()
-  await flush()
-  assert.equal(calls.length, beforeCreateCalls + 1)
-  vm.createVisible = false
-
-  // Opening in-row ResetPasswordDialog blocks background list replacement so the dialog row stays mounted.
-  vm.resetVisibleId = 'u-01'
-  const beforeResetCalls = calls.length
-  await vm.fetchPage(0, 'other')
-  assert.equal(calls.length, beforeResetCalls)
-  vm.resetVisibleId = null
-  await flush()
-
-  // A debounced search blocked by an open ResetPasswordDialog flushes automatically once the dialog closes.
-  vm.search = 'user-05'
-  await flush()
-  vm.resetVisibleId = 'u-01'
-  await flush()
-  t.mock.timers.tick(250)
-  await flush()
-  assert.equal(calls.length, beforeResetCalls, 'debounced search must not fire while reset dialog is open')
-  assert.equal(vm.hasPendingSearch, true)
-
-  vm.resetVisibleId = null
-  await flush()
-  await flush()
-  assert.equal(calls.at(-1), '/api/v1/system/admin/users?q=user-05&offset=0&limit=20')
-  assert.equal(vm.hasPendingSearch, false)
 })
 
 test('failed search from page 2 keeps appliedQuery intact, disables stale pagination, and retries from offset 0', async t => {
