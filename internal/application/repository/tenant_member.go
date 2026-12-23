@@ -94,7 +94,7 @@ func (r *tenantMemberRepository) ListByTenant(ctx context.Context, tenantID uint
 }
 
 // CountFilteredByTenant counts active tenant membership rows, optionally
-// restricted to users whose email or username matches search.
+// restricted to users whose username matches search.
 func (r *tenantMemberRepository) CountFilteredByTenant(
 	ctx context.Context, tenantID uint64, search string,
 ) (int64, error) {
@@ -109,9 +109,7 @@ func (r *tenantMemberRepository) CountFilteredByTenant(
 		like := "%" + escapeLikePattern(search) + "%"
 		err = q.
 			Joins(`INNER JOIN users ON users.id = tenant_members.user_id AND users.deleted_at IS NULL`).
-			Where(
-				`(LOWER(users.email) LIKE LOWER(?) ESCAPE ? OR LOWER(users.username) LIKE LOWER(?) ESCAPE ?)`,
-				like, likeEscapeChar, like, likeEscapeChar).
+			Where(`LOWER(users.username) LIKE LOWER(?) ESCAPE ?`, like, likeEscapeChar).
 			Count(&total).Error
 	}
 	return total, err
@@ -136,9 +134,7 @@ func (r *tenantMemberRepository) ListPagedByTenant(
 		like := "%" + escapeLikePattern(search) + "%"
 		err = q.
 			Joins(`INNER JOIN users ON users.id = tenant_members.user_id AND users.deleted_at IS NULL`).
-			Where(
-				`(LOWER(users.email) LIKE LOWER(?) ESCAPE ? OR LOWER(users.username) LIKE LOWER(?) ESCAPE ?)`,
-				like, likeEscapeChar, like, likeEscapeChar).
+			Where(`LOWER(users.username) LIKE LOWER(?) ESCAPE ?`, like, likeEscapeChar).
 			Find(&members).Error
 	}
 	if err != nil {

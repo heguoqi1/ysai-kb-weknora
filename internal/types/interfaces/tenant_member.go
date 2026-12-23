@@ -31,12 +31,12 @@ type TenantMemberRepository interface {
 	ListByTenant(ctx context.Context, tenantID uint64) ([]*types.TenantMember, error)
 
 	// CountFilteredByTenant counts active memberships in tenant. Optional
-	// search matches user email/username (join users table); empty search
+	// search matches username (join users table); empty search
 	// counts all memberships.
 	CountFilteredByTenant(ctx context.Context, tenantID uint64, search string) (int64, error)
 
 	// ListPagedByTenant returns active memberships sorted joined_at ASC, id ASC.
-	// search filters by user email/username (join users table); empty
+	// search filters by username (join users table); empty
 	// search lists all memberships in tenant.
 	ListPagedByTenant(ctx context.Context, tenantID uint64, search string, offset, limit int) ([]*types.TenantMember, error)
 
