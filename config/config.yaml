@@ -116,7 +116,8 @@ tenant:
   enable_cross_tenant_access: false
 
 
-# WeCom (企业微信) scan-to-login, admins only. Each field can also be set
+# WeCom (企业微信) scan-to-login. Any WeCom member of this corp can log in;
+# username equals userid. Password login is closed. Each field can also be set
 # through the WECOM_AUTH_* environment variables (see .env.example), which win.
 # wecom_auth:
 #   enable: false
@@ -124,7 +125,18 @@ tenant:
 #   agent_id: "1000002"
 #   secret: ""                                  # app secret, never exposed
 #   redirect_uri: "https://kb.example.com/login"  # frontend login page; must be registered in the WeCom app
-#   tenant_id: 10000                            # existing workspace the admins land in
-#   admin_userids: ["alice", "bob"]             # WeCom userids allowed to log in
-#   password_login_enabled: true                # with a complete section and a non-empty admin list, false closes password login
+#   tenant_id: 10000                            # existing workspace; new accounts wait until an admin adds them
+#   admin_userids: ["alice", "bob"]             # leftover list; any WeCom member can log in
+#   password_login_enabled: false               # password login stays closed
 #   api_base_url: "https://qyapi.weixin.qq.com" # WeCom API endpoint
+#   dev_login_enabled: true                     # local/dev only; production must set false
+#
+# Development sample values (directory search uses ysai-gateway). Leave tokens empty:
+# WECOM_AUTH_DEV_LOGIN_ENABLED=true
+# DIRECTORY_GATEWAY_BASE_URL=http://host.docker.internal:8200
+# DIRECTORY_GATEWAY_AUTH_TOKEN=
+# DIRECTORY_GATEWAY_ADMIN_TOKEN=
+# DIRECTORY_ADMIN_USERID=
+# Production must set WECOM_AUTH_DEV_LOGIN_ENABLED=false.
+# DIRECTORY_ADMIN_USERID must be in ysai-gateway ADMIN_USERIDS.
+# The gateway IP allowlist must permit the WeKnora container egress.
