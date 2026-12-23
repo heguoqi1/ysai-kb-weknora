@@ -100,11 +100,10 @@ var (
 )
 
 // isWeComReservedIdentity reports whether username or email falls inside the
-// namespace WeCom login owns. The username prefix is matched exactly (case
-// sensitive), like the username WeCom login creates; the email domain is
-// matched case insensitively.
+// namespace WeCom login owns. The legacy username prefix is matched exactly
+// (case sensitive); the email domain is matched case insensitively.
 func isWeComReservedIdentity(username, email string) bool {
-	if strings.HasPrefix(strings.TrimSpace(username), wecomUsername("")) {
+	if strings.HasPrefix(strings.TrimSpace(username), "wecom_") {
 		return true
 	}
 	trimmed := strings.TrimSpace(email)
@@ -724,9 +723,9 @@ func (s *userService) GetWeComLoginURL(
 }
 
 // LoginWithWeCom exchanges the callback code for the WeCom userid of the
-// member who scanned the code and completes a local login. Only members
-// listed in wecom_auth.admin_userids may log in; on first login they are
-// provisioned as an admin of the configured tenant.
+// member who scanned the code and completes a local login. Any WeCom
+// member may log in; on first login they are provisioned as a tenantless
+// account whose username equals the userid.
 func (s *userService) LoginWithWeCom(
 	ctx context.Context, code, state string,
 ) (*types.LoginResponse, error) {
@@ -749,47 +748,14 @@ func (s *userService) LoginWithWeCom(
 	if err != nil {
 		return nil, err
 	}
-	if !cfg.IsAdmin(userid) {
-		return nil, ErrWeComNotAdmin
-	}
 
-	// The configured tenant must exist before anything is written, so a
-	// misconfigured tenant id cannot strand a member in a missing workspace.
-	if s.tenantService == nil {
-		return nil, errors.New("wecom login: tenant service is unavailable")
-	}
-	if _, err := s.tenantService.GetTenantByID(ctx, cfg.TenantID); err != nil {
-		return nil, fmt.Errorf("wecom login: tenant %d is unavailable: %w", cfg.TenantID, err)
-	}
-
-	email := userid + "@wecom.local"
-	user, err := s.userRepo.GetUserByEmail(ctx, email)
-	if err != nil && !isUserLookupNotFound(err) {
-		return nil, fmt.Errorf("failed to query user by email: %w", err)
-	}
-	if isUserLookupNotFound(err) || user == nil {
-		user, err = s.createWeComUser(ctx, cfg, userid, email)
-		if err != nil {
-			return nil, err
-		}
-	} else if user.Username != wecomUsername(userid) {
-		// Only the account WeCom login created may be reused. An account
-		// somebody else registered under the same address must never
-		// receive this session, and a second account with that address
-		// cannot be created.
-		return nil, ErrWeComAccountConflict
+	user, err := s.provisionWeComUser(ctx, userid)
+	if err != nil {
+		return nil, err
 	}
 
 	if !user.IsActive {
 		return &types.LoginResponse{Success: false, Message: "Account is disabled"}, nil
-	}
-
-	// Both a new and a reused account must be an admin of the configured
-	// tenant. Checking on every login repairs an account whose membership
-	// write failed on an earlier attempt, which would otherwise stay
-	// locked out of the workspace for good.
-	if err := s.ensureWeComAdminMembership(ctx, user.ID, cfg.TenantID); err != nil {
-		return nil, err
 	}
 
 	// Resolve target tenant once so the JWT claim and the tenant we return
@@ -802,7 +768,10 @@ func (s *userService) LoginWithWeCom(
 
 	var tenant *types.Tenant
 	if resolvedTenantID > 0 {
-		if t, terr := s.tenantService.GetTenantByID(ctx, resolvedTenantID); terr == nil {
+		if s.tenantService == nil {
+			logger.Warnf(ctx, "WeCom login: tenant service unavailable while loading tenant %d for user %s",
+				resolvedTenantID, user.ID)
+		} else if t, terr := s.tenantService.GetTenantByID(ctx, resolvedTenantID); terr == nil {
 			tenant = t
 		} else {
 			logger.Warnf(ctx, "WeCom login: failed to load tenant %d for user %s: %v",
@@ -823,18 +792,47 @@ func (s *userService) LoginWithWeCom(
 }
 
 // wecomUsername is the username WeCom login gives the account it creates
-// for a WeCom userid. An account found under the WeCom login address is
-// reused only when it carries exactly this username.
+// for a WeCom userid.
 func wecomUsername(userid string) string {
-	return "wecom_" + userid
+	return strings.TrimSpace(userid)
+}
+
+// provisionWeComUser finds or creates the local account for a WeCom userid.
+// Lookup prefers username=userid, then the legacy wecom_<userid> name
+// (renamed in place). New accounts are tenantless.
+func (s *userService) provisionWeComUser(ctx context.Context, userid string) (*types.User, error) {
+	username := wecomUsername(userid)
+	if username == "" {
+		return nil, errors.New("wecom login: userid is empty")
+	}
+
+	user, err := s.userRepo.GetUserByUsername(ctx, username)
+	if err != nil && !isUserLookupNotFound(err) {
+		return nil, fmt.Errorf("failed to query user by username: %w", err)
+	}
+	if err == nil && user != nil {
+		return user, nil
+	}
+
+	legacy, err := s.userRepo.GetUserByUsername(ctx, "wecom_"+username)
+	if err != nil && !isUserLookupNotFound(err) {
+		return nil, fmt.Errorf("failed to query legacy WeCom username: %w", err)
+	}
+	if err == nil && legacy != nil {
+		legacy.Username = username
+		if err := s.userRepo.UpdateUser(ctx, legacy); err != nil {
+			return nil, fmt.Errorf("failed to rename legacy WeCom username: %w", err)
+		}
+		return legacy, nil
+	}
+
+	return s.createWeComUser(ctx, username)
 }
 
 // createWeComUser provisions the local account for a first-time WeCom
-// login: an active user in the configured tenant with a random password
-// nobody is told. The caller joins it to the tenant as an admin.
-func (s *userService) createWeComUser(
-	ctx context.Context, cfg *config.WeComAuthConfig, userid, email string,
-) (*types.User, error) {
+// login: an active tenantless user with a random password nobody is told.
+// Email and password hash remain placeholder columns until they are dropped.
+func (s *userService) createWeComUser(ctx context.Context, userid string) (*types.User, error) {
 	randomPassword, err := generateRandomString(32)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate password for WeCom user: %w", err)
@@ -847,10 +845,10 @@ func (s *userService) createWeComUser(
 	now := time.Now()
 	user := &types.User{
 		ID:           uuid.New().String(),
-		Username:     wecomUsername(userid),
-		Email:        email,
+		Username:     userid,
+		Email:        userid + "@wecom.local",
 		PasswordHash: string(passwordHash),
-		TenantID:     cfg.TenantID,
+		TenantID:     0,
 		IsActive:     true,
 		CreatedAt:    now,
 		UpdatedAt:    now,
@@ -859,30 +857,6 @@ func (s *userService) createWeComUser(
 		return nil, fmt.Errorf("failed to create WeCom user: %w", err)
 	}
 	return user, nil
-}
-
-// ensureWeComAdminMembership makes sure the user is an active member of
-// the tenant, adding them as an admin when they are not. An existing
-// membership keeps its role: this only fills a gap, it never re-promotes.
-func (s *userService) ensureWeComAdminMembership(ctx context.Context, userID string, tenantID uint64) error {
-	if s.memberService == nil {
-		return errors.New("wecom login: tenant member service is unavailable")
-	}
-	member, err := s.memberService.GetMembership(ctx, userID, tenantID)
-	if err != nil {
-		return fmt.Errorf("wecom login: failed to check membership in tenant %d: %w", tenantID, err)
-	}
-	if member != nil && member.Status == types.TenantMemberStatusActive {
-		return nil
-	}
-	// A concurrent login may have inserted the membership between the check
-	// and this call; that is the same end state, so it is not an error.
-	if _, err := s.memberService.AddMember(
-		ctx, userID, tenantID, types.TenantRoleAdmin, nil,
-	); err != nil && !errors.Is(err, ErrMembershipAlreadyExists) {
-		return fmt.Errorf("failed to add WeCom user to tenant %d: %w", tenantID, err)
-	}
-	return nil
 }
 
 // GetUserByID gets a user by ID

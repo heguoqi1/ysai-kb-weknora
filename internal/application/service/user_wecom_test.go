@@ -18,7 +18,7 @@ import (
 )
 
 // wecomLoginUserRepo records the account WeCom login creates and answers
-// the email lookup from a preset row (or a "not found" error).
+// username lookups from a preset row (or a "not found" error).
 type wecomLoginUserRepo struct {
 	interfaces.UserRepository
 	existing *types.User
@@ -34,14 +34,27 @@ func (r *wecomLoginUserRepo) GetUserByEmail(context.Context, string) (*types.Use
 	return r.existing, nil
 }
 
+func (r *wecomLoginUserRepo) GetUserByUsername(_ context.Context, username string) (*types.User, error) {
+	if r.getErr != nil {
+		return nil, r.getErr
+	}
+	if r.existing == nil || r.existing.Username != username {
+		return nil, apprepo.ErrUserNotFound
+	}
+	return r.existing, nil
+}
+
 func (r *wecomLoginUserRepo) CreateUser(_ context.Context, user *types.User) error {
 	created := *user
 	r.created = &created
 	return nil
 }
 
-func (r *wecomLoginUserRepo) UpdateUser(context.Context, *types.User) error {
+func (r *wecomLoginUserRepo) UpdateUser(_ context.Context, user *types.User) error {
 	r.updates++
+	if r.existing != nil && user != nil {
+		r.existing.Username = user.Username
+	}
 	return nil
 }
 
@@ -161,7 +174,7 @@ func newWeComLoginConfig(apiBaseURL string) *config.Config {
 func newWeComLoginService(
 	cfg *config.Config,
 	repo *wecomLoginUserRepo,
-	tenants *wecomLoginTenantService,
+	tenants interfaces.TenantService,
 	members *wecomLoginMemberService,
 ) (interfaces.UserService, *stubAuthTokenRepo) {
 	tokens := &stubAuthTokenRepo{tokens: map[string]*types.AuthToken{}}
@@ -181,7 +194,7 @@ func issueWeComState(t *testing.T, svc interfaces.UserService, mode string) stri
 	return urlResp.State
 }
 
-func TestLoginWithWeComCreatesAdminMember(t *testing.T) {
+func TestLoginWithWeComCreatesTenantlessUser(t *testing.T) {
 	ctx := context.Background()
 	srv := newWeComLoginTestServer(t, "Alice")
 	repo := &wecomLoginUserRepo{getErr: apprepo.ErrUserNotFound}
@@ -200,14 +213,14 @@ func TestLoginWithWeComCreatesAdminMember(t *testing.T) {
 	if created.ID == "" {
 		t.Fatal("created user has no id")
 	}
-	if created.Username != "wecom_Alice" {
-		t.Fatalf("username = %q, want wecom_Alice", created.Username)
+	if created.Username != "Alice" {
+		t.Fatalf("username = %q, want Alice", created.Username)
 	}
 	if created.Email != "Alice@wecom.local" {
 		t.Fatalf("email = %q, want Alice@wecom.local", created.Email)
 	}
-	if created.TenantID != 10000 || !created.IsActive {
-		t.Fatalf("created user tenant=%d active=%v, want tenant 10000 and active", created.TenantID, created.IsActive)
+	if created.TenantID != 0 || !created.IsActive {
+		t.Fatalf("created user tenant=%d active=%v, want tenant 0 and active", created.TenantID, created.IsActive)
 	}
 	if created.CreatedAt.IsZero() || created.UpdatedAt.IsZero() {
 		t.Fatalf("created user timestamps not set: %+v", created)
@@ -216,12 +229,8 @@ func TestLoginWithWeComCreatesAdminMember(t *testing.T) {
 		t.Fatalf("password hash cost = %d, err = %v, want bcrypt default cost", cost, err)
 	}
 
-	if len(members.addCalls) != 1 {
-		t.Fatalf("AddMember calls = %d, want 1", len(members.addCalls))
-	}
-	call := members.addCalls[0]
-	if call.userID != created.ID || call.tenantID != 10000 || call.role != types.TenantRoleAdmin || call.invitedBy != nil {
-		t.Fatalf("AddMember call = %+v, want {%s 10000 admin nil}", call, created.ID)
+	if len(members.addCalls) != 0 {
+		t.Fatalf("AddMember calls = %+v, want none for a tenantless WeCom login", members.addCalls)
 	}
 
 	if !resp.Success {
@@ -230,12 +239,11 @@ func TestLoginWithWeComCreatesAdminMember(t *testing.T) {
 	if resp.User == nil || resp.User.ID != created.ID {
 		t.Fatalf("response user = %+v, want created user %s", resp.User, created.ID)
 	}
-	if resp.ActiveTenant == nil || resp.ActiveTenant.ID != 10000 {
-		t.Fatalf("active tenant = %+v, want tenant 10000", resp.ActiveTenant)
+	if resp.ActiveTenant != nil {
+		t.Fatalf("active tenant = %+v, want none for a tenantless user", resp.ActiveTenant)
 	}
-	if len(resp.Memberships) != 1 || resp.Memberships[0].TenantID != 10000 ||
-		resp.Memberships[0].Role != types.TenantRoleAdmin {
-		t.Fatalf("memberships = %+v, want one admin row for tenant 10000", resp.Memberships)
+	if len(resp.Memberships) != 0 {
+		t.Fatalf("memberships = %+v, want none", resp.Memberships)
 	}
 	if resp.Token == "" || resp.RefreshToken == "" {
 		t.Fatalf("token pair missing: token=%q refresh=%q", resp.Token, resp.RefreshToken)
@@ -249,11 +257,9 @@ func TestLoginWithWeComReusesExistingUser(t *testing.T) {
 	ctx := context.Background()
 	srv := newWeComLoginTestServer(t, "Alice")
 	repo := &wecomLoginUserRepo{existing: &types.User{
-		ID: "u-1", Username: "wecom_Alice", Email: "Alice@wecom.local", TenantID: 10000, IsActive: true,
+		ID: "u-1", Username: "Alice", Email: "Alice@wecom.local", TenantID: 0, IsActive: true,
 	}}
-	members := &wecomLoginMemberService{members: []*types.TenantMember{{
-		UserID: "u-1", TenantID: 10000, Role: types.TenantRoleAdmin, Status: types.TenantMemberStatusActive,
-	}}}
+	members := &wecomLoginMemberService{}
 	svc, _ := newWeComLoginService(newWeComLoginConfig(srv.URL), repo, &wecomLoginTenantService{}, members)
 
 	resp, err := svc.LoginWithWeCom(ctx, "code-1", issueWeComState(t, svc, "qr"))
@@ -271,20 +277,52 @@ func TestLoginWithWeComReusesExistingUser(t *testing.T) {
 	}
 }
 
-func TestLoginWithWeComRejectsNonAdmin(t *testing.T) {
+func TestLoginWithWeComAllowsNonAdmin(t *testing.T) {
 	ctx := context.Background()
 	srv := newWeComLoginTestServer(t, "bob")
 	repo := &wecomLoginUserRepo{getErr: apprepo.ErrUserNotFound}
 	members := &wecomLoginMemberService{}
 	svc, tokens := newWeComLoginService(newWeComLoginConfig(srv.URL), repo, &wecomLoginTenantService{}, members)
 
-	_, err := svc.LoginWithWeCom(ctx, "code-1", issueWeComState(t, svc, "qr"))
-	if !errors.Is(err, ErrWeComNotAdmin) {
-		t.Fatalf("LoginWithWeCom(bob) err = %v, want ErrWeComNotAdmin", err)
+	resp, err := svc.LoginWithWeCom(ctx, "code-1", issueWeComState(t, svc, "qr"))
+	if err != nil {
+		t.Fatalf("LoginWithWeCom(bob): %v", err)
 	}
-	if repo.created != nil || len(members.addCalls) != 0 || tokens.createCalls != 0 {
-		t.Fatalf("non-admin caused side effects: created=%+v addCalls=%+v tokens=%d",
-			repo.created, members.addCalls, tokens.createCalls)
+	if repo.created == nil || repo.created.Username != "bob" || repo.created.TenantID != 0 {
+		t.Fatalf("non-admin was not provisioned as a tenantless user: %+v", repo.created)
+	}
+	if len(members.addCalls) != 0 {
+		t.Fatalf("non-admin was added to a tenant: %+v", members.addCalls)
+	}
+	if !resp.Success || resp.Token == "" || tokens.createCalls != 2 {
+		t.Fatalf("login response = %+v, want success with tokens", resp)
+	}
+}
+
+func TestLoginWithWeComRenamesLegacyUsername(t *testing.T) {
+	ctx := context.Background()
+	srv := newWeComLoginTestServer(t, "Alice")
+	repo := &wecomLoginUserRepo{existing: &types.User{
+		ID: "u-1", Username: "wecom_Alice", Email: "Alice@wecom.local", TenantID: 0, IsActive: true,
+	}}
+	members := &wecomLoginMemberService{}
+	svc, _ := newWeComLoginService(newWeComLoginConfig(srv.URL), repo, &wecomLoginTenantService{}, members)
+
+	resp, err := svc.LoginWithWeCom(ctx, "code-1", issueWeComState(t, svc, "qr"))
+	if err != nil {
+		t.Fatalf("LoginWithWeCom: %v", err)
+	}
+	if repo.created != nil {
+		t.Fatalf("legacy user was created again: %+v", repo.created)
+	}
+	if repo.updates < 1 {
+		t.Fatalf("updates = %d, want at least 1 to rename wecom_Alice", repo.updates)
+	}
+	if repo.existing.Username != "Alice" {
+		t.Fatalf("username = %q, want Alice", repo.existing.Username)
+	}
+	if !resp.Success || resp.User == nil || resp.User.ID != "u-1" || resp.User.Username != "Alice" || resp.Token == "" {
+		t.Fatalf("login response = %+v, want success for renamed u-1", resp)
 	}
 }
 
@@ -292,11 +330,9 @@ func TestLoginWithWeComStateIsSingleUse(t *testing.T) {
 	ctx := context.Background()
 	srv := newWeComLoginTestServer(t, "Alice")
 	repo := &wecomLoginUserRepo{existing: &types.User{
-		ID: "u-1", Username: "wecom_Alice", Email: "Alice@wecom.local", TenantID: 10000, IsActive: true,
+		ID: "u-1", Username: "Alice", Email: "Alice@wecom.local", TenantID: 0, IsActive: true,
 	}}
-	members := &wecomLoginMemberService{members: []*types.TenantMember{{
-		UserID: "u-1", TenantID: 10000, Role: types.TenantRoleAdmin, Status: types.TenantMemberStatusActive,
-	}}}
+	members := &wecomLoginMemberService{}
 	svc, _ := newWeComLoginService(newWeComLoginConfig(srv.URL), repo, &wecomLoginTenantService{}, members)
 
 	state := issueWeComState(t, svc, "qr")
@@ -350,131 +386,60 @@ func TestLoginWithWeComDisabled(t *testing.T) {
 	}
 }
 
-func TestLoginWithWeComRejectsMissingTenant(t *testing.T) {
+func TestLoginWithWeComNilTenantServiceLogsInTenantlessUser(t *testing.T) {
 	ctx := context.Background()
 	srv := newWeComLoginTestServer(t, "Alice")
-	repo := &wecomLoginUserRepo{getErr: apprepo.ErrUserNotFound}
-	members := &wecomLoginMemberService{}
-	tenants := &wecomLoginTenantService{err: errors.New("record not found")}
-	svc, tokens := newWeComLoginService(newWeComLoginConfig(srv.URL), repo, tenants, members)
-
-	_, err := svc.LoginWithWeCom(ctx, "code-1", issueWeComState(t, svc, "qr"))
-	if err == nil {
-		t.Fatal("LoginWithWeCom with a missing tenant must fail")
-	}
-	if repo.created != nil || len(members.addCalls) != 0 || tokens.createCalls != 0 {
-		t.Fatalf("missing tenant caused side effects: created=%+v addCalls=%+v tokens=%d",
-			repo.created, members.addCalls, tokens.createCalls)
-	}
-	if strings.Contains(err.Error(), wecomLoginTestSecret) {
-		t.Fatalf("error leaks the corp secret: %v", err)
-	}
-}
-
-func TestLoginWithWeComMembershipWriteErrors(t *testing.T) {
-	ctx := context.Background()
-	newService := func(addErr error) (interfaces.UserService, *wecomLoginUserRepo, *stubAuthTokenRepo) {
-		repo := &wecomLoginUserRepo{getErr: apprepo.ErrUserNotFound}
-		svc, tokens := newWeComLoginService(
-			newWeComLoginConfig(newWeComLoginTestServer(t, "Alice").URL),
-			repo,
-			&wecomLoginTenantService{},
-			&wecomLoginMemberService{addErr: addErr},
-		)
-		return svc, repo, tokens
-	}
-
-	t.Run("already exists is tolerated", func(t *testing.T) {
-		svc, repo, _ := newService(ErrMembershipAlreadyExists)
-		resp, err := svc.LoginWithWeCom(ctx, "code-1", issueWeComState(t, svc, "qr"))
-		if err != nil {
-			t.Fatalf("LoginWithWeCom: %v", err)
-		}
-		if repo.created == nil || !resp.Success || resp.ActiveTenant == nil || resp.ActiveTenant.ID != 10000 {
-			t.Fatalf("login after a lost membership race = %+v (created %+v)", resp, repo.created)
-		}
-	})
-
-	t.Run("other errors fail the login", func(t *testing.T) {
-		svc, repo, tokens := newService(errors.New("db unavailable"))
-		if _, err := svc.LoginWithWeCom(ctx, "code-1", issueWeComState(t, svc, "qr")); err == nil {
-			t.Fatal("LoginWithWeCom must fail when the membership cannot be written")
-		}
-		if tokens.createCalls != 0 {
-			t.Fatalf("tokens were minted after a failed membership write: %d", tokens.createCalls)
-		}
-		if repo.created == nil {
-			t.Fatal("expected the user row to have been created before the membership write")
-		}
-	})
-}
-
-func TestLoginWithWeComRejectsForeignAccount(t *testing.T) {
-	ctx := context.Background()
-	srv := newWeComLoginTestServer(t, "Alice")
-	// An account somebody else registered under the WeCom login address.
 	repo := &wecomLoginUserRepo{existing: &types.User{
-		ID: "u-9", Username: "alice", Email: "Alice@wecom.local", TenantID: 777, IsActive: true,
+		ID: "u-1", Username: "Alice", Email: "Alice@wecom.local", TenantID: 0, IsActive: true,
 	}}
 	members := &wecomLoginMemberService{}
-	svc, tokens := newWeComLoginService(newWeComLoginConfig(srv.URL), repo, &wecomLoginTenantService{}, members)
+	svc, tokens := newWeComLoginService(newWeComLoginConfig(srv.URL), repo, nil, members)
 
-	_, err := svc.LoginWithWeCom(ctx, "code-1", issueWeComState(t, svc, "qr"))
-	if !errors.Is(err, ErrWeComAccountConflict) {
-		t.Fatalf("LoginWithWeCom(foreign account) err = %v, want ErrWeComAccountConflict", err)
+	resp, err := svc.LoginWithWeCom(ctx, "code-1", issueWeComState(t, svc, "qr"))
+	if err != nil {
+		t.Fatalf("LoginWithWeCom with a nil tenant service: %v", err)
 	}
-	if repo.created != nil || len(members.addCalls) != 0 || tokens.createCalls != 0 {
-		t.Fatalf("foreign account caused side effects: created=%+v addCalls=%+v tokens=%d",
-			repo.created, members.addCalls, tokens.createCalls)
+	if repo.created != nil || len(members.addCalls) != 0 {
+		t.Fatalf("nil tenant service caused side effects: created=%+v addCalls=%+v",
+			repo.created, members.addCalls)
+	}
+	if !resp.Success || resp.User == nil || resp.User.ID != "u-1" || resp.Token == "" {
+		t.Fatalf("login response = %+v, want success for tenantless u-1", resp)
+	}
+	if resp.ActiveTenant != nil {
+		t.Fatalf("active tenant = %+v, want none", resp.ActiveTenant)
+	}
+	if tokens.createCalls != 2 {
+		t.Fatalf("CreateToken calls = %d, want 2", tokens.createCalls)
+	}
+	if strings.Contains(resp.Message, wecomLoginTestSecret) {
+		t.Fatalf("response leaks the corp secret: %v", resp.Message)
 	}
 }
 
-func TestLoginWithWeComRepairsMissingMembership(t *testing.T) {
+func TestLoginWithWeComDoesNotWriteMembership(t *testing.T) {
 	ctx := context.Background()
-	srv := newWeComLoginTestServer(t, "Alice")
 	repo := &wecomLoginUserRepo{getErr: apprepo.ErrUserNotFound}
 	members := &wecomLoginMemberService{addErr: errors.New("db unavailable")}
-	svc, tokens := newWeComLoginService(newWeComLoginConfig(srv.URL), repo, &wecomLoginTenantService{}, members)
+	svc, tokens := newWeComLoginService(
+		newWeComLoginConfig(newWeComLoginTestServer(t, "Alice").URL),
+		repo,
+		&wecomLoginTenantService{},
+		members,
+	)
 
-	// First login: the account is created, the membership write fails.
-	if _, err := svc.LoginWithWeCom(ctx, "code-1", issueWeComState(t, svc, "qr")); err == nil {
-		t.Fatal("first LoginWithWeCom must fail when the membership cannot be written")
-	}
-	if repo.created == nil {
-		t.Fatal("expected the first login to have created the user row")
-	}
-	if len(members.members) != 0 || tokens.createCalls != 0 {
-		t.Fatalf("first login left memberships=%+v tokens=%d", members.members, tokens.createCalls)
-	}
-
-	// Second login: the account WeCom login created is reused and the
-	// missing admin membership is written, so the admin is not locked out.
-	repo.existing, repo.getErr = repo.created, nil
-	members.addErr = nil
-	resp, err := svc.LoginWithWeCom(ctx, "code-2", issueWeComState(t, svc, "qr"))
+	resp, err := svc.LoginWithWeCom(ctx, "code-1", issueWeComState(t, svc, "qr"))
 	if err != nil {
-		t.Fatalf("second LoginWithWeCom: %v", err)
+		t.Fatalf("LoginWithWeCom: %v", err)
 	}
-	if len(members.addCalls) != 2 {
-		t.Fatalf("AddMember calls = %d, want 2 (failed first login, repaired second)", len(members.addCalls))
+	if repo.created == nil || repo.created.TenantID != 0 {
+		t.Fatalf("created user = %+v, want a tenantless account", repo.created)
 	}
-	repair := members.addCalls[1]
-	if repair.userID != repo.created.ID || repair.tenantID != 10000 ||
-		repair.role != types.TenantRoleAdmin || repair.invitedBy != nil {
-		t.Fatalf("repair AddMember call = %+v, want {%s 10000 admin nil}", repair, repo.created.ID)
+	if len(members.addCalls) != 0 {
+		t.Fatalf("AddMember calls = %+v, want none", members.addCalls)
 	}
-	if !resp.Success || resp.User == nil || resp.User.ID != repo.created.ID {
-		t.Fatalf("login response = %+v, want success for %s", resp, repo.created.ID)
-	}
-	if resp.ActiveTenant == nil || resp.ActiveTenant.ID != 10000 {
-		t.Fatalf("active tenant = %+v, want tenant 10000", resp.ActiveTenant)
-	}
-	if resp.Token == "" || resp.RefreshToken == "" {
-		t.Fatalf("token pair missing: token=%q refresh=%q", resp.Token, resp.RefreshToken)
-	}
-	if len(resp.Memberships) != 1 || resp.Memberships[0].TenantID != 10000 ||
-		resp.Memberships[0].Role != types.TenantRoleAdmin {
-		t.Fatalf("memberships = %+v, want one admin row for tenant 10000", resp.Memberships)
+	if !resp.Success || resp.Token == "" || tokens.createCalls != 2 {
+		t.Fatalf("login response = %+v, want success without membership writes", resp)
 	}
 }
 
@@ -482,7 +447,7 @@ func TestLoginWithWeComDisabledAccount(t *testing.T) {
 	ctx := context.Background()
 	srv := newWeComLoginTestServer(t, "Alice")
 	repo := &wecomLoginUserRepo{existing: &types.User{
-		ID: "u-1", Username: "wecom_Alice", Email: "Alice@wecom.local", TenantID: 10000, IsActive: false,
+		ID: "u-1", Username: "Alice", Email: "Alice@wecom.local", TenantID: 0, IsActive: false,
 	}}
 	members := &wecomLoginMemberService{}
 	svc, tokens := newWeComLoginService(newWeComLoginConfig(srv.URL), repo, &wecomLoginTenantService{}, members)

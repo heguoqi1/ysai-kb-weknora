@@ -27,8 +27,8 @@ type UserService interface {
 	// login is not configured.
 	GetWeComLoginURL(ctx context.Context, mode string) (*types.WeComLoginURLResponse, error)
 	// LoginWithWeCom exchanges the callback code for the WeCom userid of the
-	// member who logged in, auto-provisions that member as a workspace admin
-	// of the configured tenant on first login, and completes login.
+	// member who logged in, auto-provisions a tenantless local account whose
+	// username equals that userid on first login, and completes login.
 	LoginWithWeCom(ctx context.Context, code, state string) (*types.LoginResponse, error)
 	// GetUserByID gets a user by ID
 	GetUserByID(ctx context.Context, id string) (*types.User, error)
