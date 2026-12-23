@@ -83,3 +83,12 @@ func TestWeComAuthIsAdmin(t *testing.T) {
 		t.Fatal("nil config must be disabled and deny")
 	}
 }
+
+func TestApplyWeComAuthDevLoginEnv(t *testing.T) {
+	t.Setenv("WECOM_AUTH_DEV_LOGIN_ENABLED", "true")
+	var cfg Config
+	applyWeComAuthEnvOverrides(&cfg)
+	if cfg.WeComAuth == nil || !cfg.WeComAuth.DevLoginEnabled {
+		t.Fatalf("DevLoginEnabled = %#v", cfg.WeComAuth)
+	}
+}

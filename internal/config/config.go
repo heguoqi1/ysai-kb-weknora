@@ -26,6 +26,7 @@ type Config struct {
 	Audit           *AuditConfig           `yaml:"audit"            json:"audit"`
 	OIDCAuth        *OIDCAuthConfig        `yaml:"oidc_auth"        json:"oidc_auth"`
 	WeComAuth       *WeComAuthConfig       `yaml:"wecom_auth"       json:"wecom_auth"`
+	Directory       *DirectoryConfig       `yaml:"directory"        json:"directory"`
 	Models          []ModelConfig          `yaml:"models"           json:"models"`
 	VectorDatabase  *VectorDatabaseConfig  `yaml:"vector_database"  json:"vector_database"`
 	DocReader       *DocReaderConfig       `yaml:"docreader"        json:"docreader"`
@@ -415,6 +416,27 @@ type WeComAuthConfig struct {
 	AdminUserIDs         []string `yaml:"admin_userids"           json:"-"`
 	PasswordLoginEnabled bool     `yaml:"password_login_enabled" json:"password_login_enabled"`
 	APIBaseURL           string   `yaml:"api_base_url"            json:"-"`
+	DevLoginEnabled      bool     `yaml:"dev_login_enabled" json:"dev_login_enabled"`
+}
+
+// DirectoryConfig is the ysai-gateway directory search client configuration.
+type DirectoryConfig struct {
+	GatewayBaseURL    string `yaml:"gateway_base_url" json:"gateway_base_url"`
+	GatewayAuthToken  string `yaml:"gateway_auth_token" json:"-"`
+	GatewayAdminToken string `yaml:"gateway_admin_token" json:"-"`
+	AdminUserID       string `yaml:"admin_userid" json:"-"`
+}
+
+// IsConfigured reports whether every directory gateway field is present
+// after trimming surrounding whitespace. A nil receiver is unusable.
+func (c *DirectoryConfig) IsConfigured() bool {
+	if c == nil {
+		return false
+	}
+	return strings.TrimSpace(c.GatewayBaseURL) != "" &&
+		strings.TrimSpace(c.GatewayAuthToken) != "" &&
+		strings.TrimSpace(c.GatewayAdminToken) != "" &&
+		strings.TrimSpace(c.AdminUserID) != ""
 }
 
 // IsEnabled reports whether WeCom login is turned on.
@@ -743,6 +765,7 @@ func LoadConfig() (*Config, error) {
 	// Validate configuration values
 	applyOIDCEnvOverrides(&cfg)
 	applyWeComAuthEnvOverrides(&cfg)
+	applyDirectoryEnvOverrides(&cfg)
 	applyAgentEnvOverrides(&cfg)
 	applyKnowledgeBaseEnvOverrides(&cfg)
 	applyNetworkEnvOverrides()
@@ -959,6 +982,27 @@ func applyWeComAuthEnvOverrides(cfg *Config) {
 	}
 	if value := strings.TrimSpace(os.Getenv("WECOM_AUTH_API_BASE_URL")); value != "" {
 		cfg.WeComAuth.APIBaseURL = value
+	}
+	if value := strings.TrimSpace(os.Getenv("WECOM_AUTH_DEV_LOGIN_ENABLED")); value != "" {
+		cfg.WeComAuth.DevLoginEnabled = strings.EqualFold(value, "true") || value == "1"
+	}
+}
+
+func applyDirectoryEnvOverrides(cfg *Config) {
+	if cfg.Directory == nil {
+		cfg.Directory = &DirectoryConfig{}
+	}
+	if value := strings.TrimSpace(os.Getenv("DIRECTORY_GATEWAY_BASE_URL")); value != "" {
+		cfg.Directory.GatewayBaseURL = value
+	}
+	if value := strings.TrimSpace(os.Getenv("DIRECTORY_GATEWAY_AUTH_TOKEN")); value != "" {
+		cfg.Directory.GatewayAuthToken = value
+	}
+	if value := strings.TrimSpace(os.Getenv("DIRECTORY_GATEWAY_ADMIN_TOKEN")); value != "" {
+		cfg.Directory.GatewayAdminToken = value
+	}
+	if value := strings.TrimSpace(os.Getenv("DIRECTORY_ADMIN_USERID")); value != "" {
+		cfg.Directory.AdminUserID = value
 	}
 }
 
