@@ -34,6 +34,11 @@ type UserService interface {
 	// available when wecom_auth.dev_login_enabled is true. userid "admin"
 	// reuses the existing admin account and never creates one.
 	LoginDev(ctx context.Context, userid string) (*types.LoginResponse, error)
+	// ProvisionWeComUser finds or creates the local account for a WeCom
+	// userid. Lookup prefers username=userid, then the legacy wecom_<userid>
+	// name. New accounts are tenantless. Directory add-member uses this so
+	// an admin can join a person who has never logged in.
+	ProvisionWeComUser(ctx context.Context, userid string) (*types.User, error)
 	// GetUserByID gets a user by ID
 	GetUserByID(ctx context.Context, id string) (*types.User, error)
 	// GetUsersByIDs batch-fetches users by id, returning a map keyed by

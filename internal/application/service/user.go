@@ -871,6 +871,11 @@ func wecomUsername(userid string) string {
 	return strings.TrimSpace(userid)
 }
 
+// ProvisionWeComUser finds or creates the local account for a WeCom userid.
+func (s *userService) ProvisionWeComUser(ctx context.Context, userid string) (*types.User, error) {
+	return s.provisionWeComUser(ctx, userid)
+}
+
 // provisionWeComUser finds or creates the local account for a WeCom userid.
 // Lookup prefers username=userid, then the legacy wecom_<userid> name
 // (renamed in place). New accounts are tenantless.

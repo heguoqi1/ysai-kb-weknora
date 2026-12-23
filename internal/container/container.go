@@ -282,6 +282,13 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(service.NewDatasetService))
 	must(container.Provide(service.NewEvaluationService))
 	must(container.Provide(service.NewUserService))
+	must(container.Provide(func(cfg *config.Config) *service.DirectoryClient {
+		var dir *config.DirectoryConfig
+		if cfg != nil {
+			dir = cfg.Directory
+		}
+		return service.NewDirectoryClient(dir)
+	}))
 	must(container.Provide(service.NewSystemSettingService))
 	must(container.Provide(service.NewModelCatalogService))
 	must(container.Provide(func(
@@ -689,6 +696,13 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	logger.Debugf(ctx, "[Container] Registering HTTP handlers...")
 	must(container.Provide(handler.NewTenantHandler))
 	must(container.Provide(handler.NewTenantMemberHandler))
+	must(container.Provide(func(
+		client *service.DirectoryClient,
+		users interfaces.UserService,
+		members interfaces.TenantMemberService,
+	) *handler.DirectoryHandler {
+		return handler.NewDirectoryHandler(client, users, members)
+	}))
 	must(container.Provide(handler.NewTenantInvitationHandler))
 	must(container.Provide(handler.NewAuditLogHandler))
 	must(container.Provide(handler.NewKnowledgeBaseHandler))

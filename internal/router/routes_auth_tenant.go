@@ -46,6 +46,7 @@ func RegisterTenantRoutes(
 	memberHandler *handler.TenantMemberHandler,
 	invitationHandler *handler.TenantInvitationHandler,
 	auditLogHandler *handler.AuditLogHandler,
+	directoryHandler *handler.DirectoryHandler,
 	g *rbacGuards,
 ) {
 	// Cross-tenant superuser endpoints — promoted from handler if-blocks
@@ -150,6 +151,15 @@ func RegisterTenantRoutes(
 			// for environments wired without the audit dependency.
 			if auditLogHandler != nil {
 				tenantByID.GET("/audit-log", g.Admin(), auditLogHandler.ListTenantAuditLog)
+			}
+
+			// Directory search and direct-add are Admin+ (owner included).
+			// JWT admin/owner is the intended caller; these routes stay
+			// undeclared for API keys (default-deny). nil-skip matches
+			// the member/invitation/audit handlers above.
+			if directoryHandler != nil {
+				tenantByID.GET("/directory/search", g.Admin(), directoryHandler.SearchTenantDirectory)
+				tenantByID.POST("/members/from-directory", g.Admin(), directoryHandler.AddMemberFromDirectory)
 			}
 		}
 	}
