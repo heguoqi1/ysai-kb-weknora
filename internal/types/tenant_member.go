@@ -121,13 +121,12 @@ type Membership struct {
 }
 
 // TenantMemberResponse is the API projection of a TenantMember row joined
-// with the human-facing user fields the management UI needs (email,
-// username, avatar). It is intentionally NOT the GORM model: returning
+// with the human-facing user fields the management UI needs (username,
+// avatar). It is intentionally NOT the GORM model: returning
 // the model directly would leak DeletedAt/UpdatedAt and lock the DB
 // schema into the public API. Use this for `/tenants/:id/members` only.
 type TenantMemberResponse struct {
 	UserID    string             `json:"user_id" extensions:"x-agent"`
-	Email     string             `json:"email" extensions:"x-agent"`
 	Username  string             `json:"username" extensions:"x-agent"`
 	Avatar    string             `json:"avatar,omitempty"`
 	Role      TenantRole         `json:"role" extensions:"x-agent"`

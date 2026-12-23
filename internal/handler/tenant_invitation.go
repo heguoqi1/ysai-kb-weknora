@@ -111,12 +111,10 @@ func projectInvitation(
 		AcceptedCount: inv.AcceptedCount,
 	}
 	if u, ok := usersByID[inv.InviteeUserID]; ok && u != nil {
-		resp.InviteeEmail = u.Email
 		resp.InviteeName = u.Username
 	}
 	if inv.InvitedBy != nil {
 		if u, ok := usersByID[*inv.InvitedBy]; ok && u != nil {
-			resp.InviterEmail = u.Email
 			resp.InviterName = u.Username
 		}
 	}
@@ -281,14 +279,14 @@ func (h *TenantInvitationHandler) CreateInvitation(c *gin.Context) {
 		return
 	}
 
-	user, err := h.userService.GetUserByEmail(ctx, strings.TrimSpace(req.Email))
+	user, err := h.userService.GetUserByUsername(ctx, strings.TrimSpace(req.Email))
 	if err != nil {
 		if errors.Is(err, apprepo.ErrUserNotFound) {
 			c.Error(apperrors.NewNotFoundError(
-				"user with this email is not registered; ask them to sign up first"))
+				"user with this username is not registered; ask them to sign up first"))
 			return
 		}
-		logger.Errorf(ctx, "GetUserByEmail failed: email=%s err=%v",
+		logger.Errorf(ctx, "GetUserByUsername failed: username=%s err=%v",
 			secutils.SanitizeForLog(req.Email), err)
 		c.Error(apperrors.NewInternalServerError("failed to look up user").WithDetails(err.Error()))
 		return

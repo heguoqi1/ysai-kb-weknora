@@ -58,8 +58,7 @@ func TestLoginDevCreatesTenantlessUser(t *testing.T) {
 func TestLoginDevAdminUsesExistingOwner(t *testing.T) {
 	ctx := context.Background()
 	repo := &wecomLoginUserRepo{existing: &types.User{
-		ID: "u-admin", Username: "admin", Email: "admin@example.com", TenantID: 1, IsActive: true,
-	}}
+		ID: "u-admin", Username: "admin", TenantID: 1, IsActive: true}}
 	members := &wecomLoginMemberService{}
 	svc, _ := newWeComLoginService(newDevLoginConfig(true), repo, &wecomLoginTenantService{}, members)
 
@@ -137,8 +136,7 @@ func TestLoginDevRejectsEmptyUserID(t *testing.T) {
 func TestLoginDevRejectsDisabledAccount(t *testing.T) {
 	ctx := context.Background()
 	repo := &wecomLoginUserRepo{existing: &types.User{
-		ID: "u-1", Username: "bob", Email: "bob@wecom.local", TenantID: 0, IsActive: false,
-	}}
+		ID: "u-1", Username: "bob", TenantID: 0, IsActive: false}}
 	members := &wecomLoginMemberService{}
 	svc, tokens := newWeComLoginService(newDevLoginConfig(true), repo, &wecomLoginTenantService{}, members)
 

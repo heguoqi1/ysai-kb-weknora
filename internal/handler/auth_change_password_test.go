@@ -78,7 +78,7 @@ func TestChangePassword_MapsInvalidOldPasswordDetail(t *testing.T) {
 	h := &AuthHandler{
 		userService: &stubChangePasswordUserService{
 			getCurrentUser: func(ctx context.Context) (*types.User, error) {
-				return &types.User{ID: "user-1", Email: "alice@example.com"}, nil
+				return &types.User{ID: "user-1"}, nil
 			},
 			changePassword: func(ctx context.Context, userID, oldPassword, newPassword string) error {
 				return service.ErrInvalidOldPassword
@@ -103,7 +103,7 @@ func TestChangePassword_MapsSamePasswordDetail(t *testing.T) {
 	h := &AuthHandler{
 		userService: &stubChangePasswordUserService{
 			getCurrentUser: func(ctx context.Context) (*types.User, error) {
-				return &types.User{ID: "user-1", Email: "alice@example.com"}, nil
+				return &types.User{ID: "user-1"}, nil
 			},
 			changePassword: func(ctx context.Context, userID, oldPassword, newPassword string) error {
 				return service.ErrSamePassword
@@ -128,7 +128,7 @@ func TestChangePassword_MapsPasswordPolicyDetail(t *testing.T) {
 	h := &AuthHandler{
 		userService: &stubChangePasswordUserService{
 			getCurrentUser: func(_ context.Context) (*types.User, error) {
-				return &types.User{ID: "user-1", Email: "alice@example.com"}, nil
+				return &types.User{ID: "user-1"}, nil
 			},
 			changePassword: func(_ context.Context, _, _, _ string) error {
 				return service.ErrComplexPasswordPolicy

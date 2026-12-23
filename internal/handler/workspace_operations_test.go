@@ -149,7 +149,7 @@ func TestCurrentWorkspaceMembersPaginationAndProjection(t *testing.T) {
 		},
 	}
 	us := &stubMemberUserService{getByIDs: func(_ context.Context, _ []string) (map[string]*types.User, error) {
-		return map[string]*types.User{"u1": {ID: "u1", Username: "Alice", Email: "a@example.com"}}, nil
+		return map[string]*types.User{"u1": {ID: "u1", Username: "Alice"}}, nil
 	}}
 	h := NewTenantMemberHandler(ms, us)
 	r := gin.New()
@@ -177,7 +177,7 @@ func TestCurrentWorkspaceMembersPaginationAndProjection(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(blob), `"total":2`)
 	assert.Contains(t, string(blob), `"role":"admin"`)
-	assert.Contains(t, string(blob), `"email":"a@example.com"`)
+	assert.Contains(t, string(blob), `"username":"Alice"`)
 }
 
 func TestSystemInformationOperationUsesActualResponse(t *testing.T) {

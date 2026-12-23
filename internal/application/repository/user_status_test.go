@@ -64,9 +64,7 @@ func userStatusBackends(t *testing.T, fn func(*testing.T, *gorm.DB)) {
 func seedStatusUser(t *testing.T, db *gorm.DB, id string, admin, active bool) {
 	t.Helper()
 	user := &types.User{
-		ID: id, Username: id, Email: id + "@example.com",
-		PasswordHash: "hash", IsSystemAdmin: admin, IsActive: true,
-	}
+		ID: id, Username: id, IsSystemAdmin: admin, IsActive: true}
 	require.NoError(t, NewUserRepository(db).CreateUser(context.Background(), user))
 	if !active {
 		require.NoError(t, db.Model(user).Update("is_active", false).Error)
@@ -109,7 +107,7 @@ func TestSetUserActiveGuardsAndSessions(t *testing.T) {
 		user, err = repo.SetUserActive(ctx, "user", "admin", true)
 		require.NoError(t, err)
 		require.True(t, user.IsActive)
-		require.Equal(t, "hash", user.PasswordHash)
+		require.Equal(t, "user", user.Username)
 		require.Zero(t, user.TenantID)
 		require.NoError(t, db.Model(&types.AuthToken{}).Where("is_revoked = ?", true).Count(&revoked).Error)
 		require.EqualValues(t, 2, revoked, "re-enabling must not restore old sessions")
@@ -163,7 +161,7 @@ func TestUserUpdatePreservesAccountStatus(t *testing.T) {
 						require.NoError(t, err)
 						instructions := "updated preference"
 						stale.Preferences.BrowserSearchInstructions = &instructions
-						stale.PasswordHash = "updated hash"
+						stale.Username = "updated-user"
 						require.NoError(t, repo.UpdateUser(ctx, stale))
 
 						stored, err := repo.GetUserByID(ctx, "user")
@@ -171,7 +169,7 @@ func TestUserUpdatePreservesAccountStatus(t *testing.T) {
 						require.Equal(t, change.active, stored.IsActive,
 							"ordinary updates must preserve account status")
 						require.Equal(t, scope.tenantID, stored.TenantID)
-						require.Equal(t, "updated hash", stored.PasswordHash)
+						require.Equal(t, "updated-user", stored.Username)
 						require.Equal(t, &instructions, stored.Preferences.BrowserSearchInstructions)
 					})
 				})

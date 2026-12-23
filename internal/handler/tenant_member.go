@@ -54,7 +54,7 @@ func NewTenantMemberHandler(
 
 // addMemberRequest is the JSON body for POST /tenants/:id/members.
 // Email is the user-facing invite identifier; the handler resolves it to a
-// User via UserService.GetUserByEmail. PR 3 does not implement
+// User via UserService.GetUserByUsername. PR 3 does not implement
 // email-based invitations for users that don't exist yet — the invitee
 // must already have an account. Sending an email invite is tracked as a
 // PR 4 candidate.
@@ -144,7 +144,6 @@ func (h *TenantMemberHandler) ListMembers(c *gin.Context) {
 			JoinedAt:  m.JoinedAt,
 		}
 		if u, ok := usersByID[m.UserID]; ok && u != nil {
-			row.Email = u.Email
 			row.Username = u.Username
 			row.Avatar = u.Avatar
 		}
@@ -209,17 +208,17 @@ func (h *TenantMemberHandler) AddMember(c *gin.Context) {
 		return
 	}
 
-	user, err := h.userService.GetUserByEmail(ctx, strings.TrimSpace(req.Email))
+	user, err := h.userService.GetUserByUsername(ctx, strings.TrimSpace(req.Email))
 	if err != nil {
 		// ErrUserNotFound is the deliberate "not registered yet" signal;
 		// mapping it to 404 lets the UI render "ask them to sign up first"
 		// instead of a generic failure.
 		if errors.Is(err, apprepo.ErrUserNotFound) {
 			c.Error(apperrors.NewNotFoundError(
-				"user with this email is not registered; ask them to sign up first"))
+				"user with this username is not registered; ask them to sign up first"))
 			return
 		}
-		logger.Errorf(ctx, "GetUserByEmail failed: email=%s err=%v",
+		logger.Errorf(ctx, "GetUserByUsername failed: username=%s err=%v",
 			secutils.SanitizeForLog(req.Email), err)
 		c.Error(apperrors.NewInternalServerError("failed to look up user").WithDetails(err.Error()))
 		return
@@ -273,7 +272,6 @@ func writeAddMemberSuccess(c *gin.Context, user *types.User, member *types.Tenan
 		"success": true,
 		"data": types.TenantMemberResponse{
 			UserID:    member.UserID,
-			Email:     user.Email,
 			Username:  user.Username,
 			Avatar:    user.Avatar,
 			Role:      member.Role,

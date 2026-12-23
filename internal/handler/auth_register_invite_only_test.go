@@ -113,7 +113,7 @@ func TestRegister_SelfServeAllowsRegistration(t *testing.T) {
 			if req.TenantProvisioning != types.TenantProvisioningCreatePersonal {
 				t.Fatalf("default provisioning = %q, want create_personal", req.TenantProvisioning)
 			}
-			return &types.User{ID: "u1", Email: "alice@example.com"}, nil
+			return &types.User{ID: "u1"}, nil
 		},
 	}
 	h := NewAuthHandler(&config.Config{
@@ -138,7 +138,7 @@ func TestRegister_TenantlessProvisioningFromConfig(t *testing.T) {
 			if req.TenantProvisioning != types.TenantProvisioningTenantless {
 				t.Fatalf("provisioning = %q, want tenantless", req.TenantProvisioning)
 			}
-			return &types.User{ID: "u1", Email: "alice@example.com"}, nil
+			return &types.User{ID: "u1"}, nil
 		},
 	}
 	h := NewAuthHandler(&config.Config{
@@ -182,7 +182,7 @@ func TestRegister_NilAuthConfigDoesNotPanic(t *testing.T) {
 	// the handler so a config-loading bug doesn't take the server down.
 	us := &stubRegisterUserService{
 		register: func(_ context.Context, _ *types.RegisterRequest) (*types.User, error) {
-			return &types.User{ID: "u1", Email: "alice@example.com"}, nil
+			return &types.User{ID: "u1"}, nil
 		},
 	}
 	h := NewAuthHandler(&config.Config{}, us, nil, nil, nil)
@@ -207,7 +207,7 @@ func TestRegister_PreservesPasswordBytes(t *testing.T) {
 	us := &stubRegisterUserService{
 		register: func(_ context.Context, req *types.RegisterRequest) (*types.User, error) {
 			gotPassword = req.Password
-			return &types.User{ID: "u1", Email: "alice@example.com"}, nil
+			return &types.User{ID: "u1"}, nil
 		},
 	}
 	h := NewAuthHandler(&config.Config{

@@ -284,7 +284,7 @@ function formatAuditAction(action: AuditAction): string {
 function auditActorLabel(userId: string): string {
   const me = authStore.user
   if (me && me.id === userId) {
-    return me.username?.trim() || me.email?.trim() || userId.slice(0, 8)
+    return me.username?.trim() || userId.slice(0, 8)
   }
   return userId.slice(0, 8)
 }

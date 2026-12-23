@@ -71,8 +71,7 @@ func TestDeleteUserRetiringSessionsRetiresASessionInsertedUnderTheLock(t *testin
 	ctx := context.Background()
 	owner := uuid.New().String()
 	require.NoError(t, db.Create(&types.User{
-		ID: owner, Username: "alice", Email: "alice@example.com", PasswordHash: "x",
-	}).Error)
+		ID: owner, Username: "alice"}).Error)
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&types.Session{
 		ID: "s-1", TenantID: 7, UserID: owner,
 	}).Error)

@@ -164,8 +164,7 @@ func TestDocReaderReconnectBlocksNonSystemAdminAndPreservesGlobalReader(t *testi
 			if active.canAccessAllTenants {
 				ctx = context.WithValue(ctx, types.UserContextKey, &types.User{
 					ID:                  active.userID,
-					CanAccessAllTenants: true,
-				})
+					CanAccessAllTenants: true})
 			}
 			if active.apiKeyScope != nil {
 				ctx = types.WithTenantAPIKeyScope(ctx, *active.apiKeyScope)

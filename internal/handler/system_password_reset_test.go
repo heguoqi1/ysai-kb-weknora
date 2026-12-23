@@ -22,7 +22,7 @@ type resetPasswordUserService struct {
 	resetUserID string
 }
 
-func (s *resetPasswordUserService) GetUserByEmail(context.Context, string) (*types.User, error) {
+func (s *resetPasswordUserService) GetUserByUsername(context.Context, string) (*types.User, error) {
 	s.lookupCalls++
 	return s.target, nil
 }
@@ -60,8 +60,7 @@ func performPasswordReset(t *testing.T, r *gin.Engine, body map[string]string) *
 
 func TestResetUserPasswordDisabled(t *testing.T) {
 	users := &resetPasswordUserService{target: &types.User{
-		ID: "target-user", Username: "alice", Email: "alice@example.com",
-	}}
+		ID: "target-user", Username: "alice"}}
 	h := &SystemHandler{userSvc: users}
 
 	w := performPasswordReset(t, passwordResetRouter(h, "admin-user"), map[string]string{

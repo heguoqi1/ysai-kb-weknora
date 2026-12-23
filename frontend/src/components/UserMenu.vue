@@ -21,7 +21,6 @@
           </template>
           <template v-else>
             <div class="user-name">{{ userName }}</div>
-            <div class="user-email">{{ userEmail }}</div>
           </template>
         </div>
     </div>
@@ -67,7 +66,6 @@
                 </button>
               </t-tooltip>
             </div>
-            <span v-if="userEmail" class="dropdown-user-email">{{ userEmail }}</span>
           </div>
         </div>
 
@@ -286,12 +284,10 @@ let tenantSubmenuHideTimer: ReturnType<typeof setTimeout> | null = null
 // 这里不再各自拉一份，避免首屏两次 /auth/me。
 const userInfo = computed(() => ({
   username: authStore.user?.username || t('common.defaultUser'),
-  email: authStore.user?.email || 'user@example.com',
   avatar: authStore.user?.avatar || '',
 }))
 
 const userName = computed(() => userInfo.value.username)
-const userEmail = computed(() => userInfo.value.email)
 const userAvatar = computed(() => userInfo.value.avatar)
 
 // 用户名首字母（用于无头像时显示）

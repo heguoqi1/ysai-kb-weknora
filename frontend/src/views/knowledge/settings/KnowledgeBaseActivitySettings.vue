@@ -528,7 +528,7 @@ function actorPersonLabel(entry: KnowledgeBaseActivity): string {
   if (!entry.actor_user_id) return t('knowledgeEditor.activity.systemActor')
   const me = authStore.user
   if (me?.id === entry.actor_user_id) {
-    return me.username?.trim() || me.email?.trim() || entry.actor_user_id.slice(0, 8)
+    return me.username?.trim() || entry.actor_user_id.slice(0, 8)
   }
   return entry.actor_user_id.slice(0, 8)
 }

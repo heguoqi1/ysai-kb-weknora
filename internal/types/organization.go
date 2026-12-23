@@ -430,7 +430,7 @@ type OrganizationResponse struct {
 // OrganizationMemberResponse represents a member in API responses.
 //
 // Post-Plan-3: every row is a (org, tenant) tuple. TenantID + TenantName
-// are the primary identity; UserID / Username / Email / Avatar describe
+// are the primary identity; UserID / Username / Avatar describe
 // the representative user (informational, may be empty if the rep user
 // was soft-deleted). RepresentativeUserID is the same value as UserID,
 // kept as an explicit alias so frontends can stop relying on the
@@ -440,7 +440,6 @@ type OrganizationMemberResponse struct {
 	UserID               string    `json:"user_id"`
 	RepresentativeUserID string    `json:"representative_user_id"`
 	Username             string    `json:"username"`
-	Email                string    `json:"email"`
 	Avatar               string    `json:"avatar"`
 	Role                 string    `json:"role"`
 	TenantID             uint64    `json:"tenant_id"`
@@ -458,7 +457,6 @@ type TenantInviteCandidate struct {
 	TenantName             string `json:"tenant_name"`
 	RepresentativeUserID   string `json:"representative_user_id"`
 	RepresentativeUsername string `json:"representative_username"`
-	RepresentativeEmail    string `json:"representative_email"`
 	RepresentativeAvatar   string `json:"representative_avatar,omitempty"`
 }
 
@@ -555,7 +553,6 @@ type JoinRequestResponse struct {
 	ID            string     `json:"id"`
 	UserID        string     `json:"user_id"`
 	Username      string     `json:"username"`
-	Email         string     `json:"email"`
 	Message       string     `json:"message"`
 	RequestType   string     `json:"request_type"`   // 'join' or 'upgrade'
 	PrevRole      string     `json:"prev_role"`      // Previous role (only for upgrade requests)

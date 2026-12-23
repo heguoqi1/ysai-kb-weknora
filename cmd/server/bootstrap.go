@@ -80,7 +80,7 @@ func runStartupBootstrap(c *dig.Container) {
 // this startup hook remains for accounts that registered before the env
 // var was configured.
 func bootstrapSystemAdmin(ctx context.Context, userSvc interfaces.UserService, email string) {
-	user, err := userSvc.GetUserByEmail(ctx, email)
+	user, err := userSvc.GetUserByUsername(ctx, email)
 	if err != nil {
 		// "not found" surfaces as an error in this codebase; treat it
 		// gently — operators commonly set the var before the user has

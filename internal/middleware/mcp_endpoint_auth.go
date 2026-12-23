@@ -61,10 +61,8 @@ func MCPEndpointAuth(svc interfaces.MCPEndpointService, tenantSvc interfaces.Ten
 		user := &types.User{
 			ID:       fmt.Sprintf("mcp-%s", ep.ID),
 			Username: fmt.Sprintf("mcp-%s", ep.ID),
-			Email:    fmt.Sprintf("mcp-%s@mcp.local", ep.ID),
 			TenantID: ep.TenantID,
-			IsActive: true,
-		}
+			IsActive: true}
 		applyAuthSession(c, authSession{
 			User:        user,
 			Principal:   types.MCPEndpointPrincipal(ep.TenantID, ep.ID),

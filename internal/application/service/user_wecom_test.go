@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"golang.org/x/crypto/bcrypt"
-
 	apprepo "github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/config"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -25,13 +23,6 @@ type wecomLoginUserRepo struct {
 	getErr   error
 	created  *types.User
 	updates  int
-}
-
-func (r *wecomLoginUserRepo) GetUserByEmail(context.Context, string) (*types.User, error) {
-	if r.getErr != nil {
-		return nil, r.getErr
-	}
-	return r.existing, nil
 }
 
 func (r *wecomLoginUserRepo) GetUserByUsername(_ context.Context, username string) (*types.User, error) {
@@ -216,17 +207,11 @@ func TestLoginWithWeComCreatesTenantlessUser(t *testing.T) {
 	if created.Username != "Alice" {
 		t.Fatalf("username = %q, want Alice", created.Username)
 	}
-	if created.Email != "Alice@wecom.local" {
-		t.Fatalf("email = %q, want Alice@wecom.local", created.Email)
-	}
 	if created.TenantID != 0 || !created.IsActive {
 		t.Fatalf("created user tenant=%d active=%v, want tenant 0 and active", created.TenantID, created.IsActive)
 	}
 	if created.CreatedAt.IsZero() || created.UpdatedAt.IsZero() {
 		t.Fatalf("created user timestamps not set: %+v", created)
-	}
-	if cost, err := bcrypt.Cost([]byte(created.PasswordHash)); err != nil || cost != bcrypt.DefaultCost {
-		t.Fatalf("password hash cost = %d, err = %v, want bcrypt default cost", cost, err)
 	}
 
 	if len(members.addCalls) != 0 {
@@ -257,8 +242,7 @@ func TestLoginWithWeComReusesExistingUser(t *testing.T) {
 	ctx := context.Background()
 	srv := newWeComLoginTestServer(t, "Alice")
 	repo := &wecomLoginUserRepo{existing: &types.User{
-		ID: "u-1", Username: "Alice", Email: "Alice@wecom.local", TenantID: 0, IsActive: true,
-	}}
+		ID: "u-1", Username: "Alice", TenantID: 0, IsActive: true}}
 	members := &wecomLoginMemberService{}
 	svc, _ := newWeComLoginService(newWeComLoginConfig(srv.URL), repo, &wecomLoginTenantService{}, members)
 
@@ -303,8 +287,7 @@ func TestLoginWithWeComRenamesLegacyUsername(t *testing.T) {
 	ctx := context.Background()
 	srv := newWeComLoginTestServer(t, "Alice")
 	repo := &wecomLoginUserRepo{existing: &types.User{
-		ID: "u-1", Username: "wecom_Alice", Email: "Alice@wecom.local", TenantID: 0, IsActive: true,
-	}}
+		ID: "u-1", Username: "wecom_Alice", TenantID: 0, IsActive: true}}
 	members := &wecomLoginMemberService{}
 	svc, _ := newWeComLoginService(newWeComLoginConfig(srv.URL), repo, &wecomLoginTenantService{}, members)
 
@@ -330,8 +313,7 @@ func TestLoginWithWeComStateIsSingleUse(t *testing.T) {
 	ctx := context.Background()
 	srv := newWeComLoginTestServer(t, "Alice")
 	repo := &wecomLoginUserRepo{existing: &types.User{
-		ID: "u-1", Username: "Alice", Email: "Alice@wecom.local", TenantID: 0, IsActive: true,
-	}}
+		ID: "u-1", Username: "Alice", TenantID: 0, IsActive: true}}
 	members := &wecomLoginMemberService{}
 	svc, _ := newWeComLoginService(newWeComLoginConfig(srv.URL), repo, &wecomLoginTenantService{}, members)
 
@@ -390,8 +372,7 @@ func TestLoginWithWeComNilTenantServiceLogsInTenantlessUser(t *testing.T) {
 	ctx := context.Background()
 	srv := newWeComLoginTestServer(t, "Alice")
 	repo := &wecomLoginUserRepo{existing: &types.User{
-		ID: "u-1", Username: "Alice", Email: "Alice@wecom.local", TenantID: 0, IsActive: true,
-	}}
+		ID: "u-1", Username: "Alice", TenantID: 0, IsActive: true}}
 	members := &wecomLoginMemberService{}
 	svc, tokens := newWeComLoginService(newWeComLoginConfig(srv.URL), repo, nil, members)
 
@@ -447,8 +428,7 @@ func TestLoginWithWeComDisabledAccount(t *testing.T) {
 	ctx := context.Background()
 	srv := newWeComLoginTestServer(t, "Alice")
 	repo := &wecomLoginUserRepo{existing: &types.User{
-		ID: "u-1", Username: "Alice", Email: "Alice@wecom.local", TenantID: 0, IsActive: false,
-	}}
+		ID: "u-1", Username: "Alice", TenantID: 0, IsActive: false}}
 	members := &wecomLoginMemberService{}
 	svc, tokens := newWeComLoginService(newWeComLoginConfig(srv.URL), repo, &wecomLoginTenantService{}, members)
 

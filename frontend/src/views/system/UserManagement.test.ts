@@ -21,7 +21,6 @@ function makeUser(index: number, overrides: Partial<SystemAdminUser> = {}): Syst
   return {
     id: `u-${padded}`,
     username: `user-${padded}`,
-    email: `user-${padded}@example.com`,
     is_active: true,
     is_system_admin: index === 1,
     created_at: `2026-01-${padded}T00:00:00Z`,
@@ -93,7 +92,6 @@ test('searches across all pages via q query param, resets offset to 0, and clear
     makeUser(25, {
       id: 'u-25-legacy',
       username: 'founder_alice',
-      email: 'alice@legacy.example',
       is_active: false,
     }),
   ]
@@ -107,7 +105,7 @@ test('searches across all pages via q query param, resets offset to 0, and clear
     const limit = Number(parsed.searchParams.get('limit') ?? '50')
     const q = (parsed.searchParams.get('q') ?? '').toLowerCase()
     const matched = roster.filter(
-      u => !q || u.username.toLowerCase().includes(q) || u.email.toLowerCase().includes(q),
+      u => !q || u.username.toLowerCase().includes(q),
     )
     return {
       users: matched.slice(offset, offset + limit),
@@ -129,7 +127,7 @@ test('searches across all pages via q query param, resets offset to 0, and clear
   assert.equal(vm.users.length, 5)
 
   // Type a search matching the 25th user; debounce should wait 250ms then query offset=0 with q.
-  vm.search = '  alice@legacy  '
+  vm.search = '  founder_alice  '
   await flush()
   assert.equal(vm.hasPendingSearch, true)
   const countBeforeDebounce = requestedUrls.length
@@ -142,7 +140,7 @@ test('searches across all pages via q query param, resets offset to 0, and clear
   await flush()
   assert.equal(
     requestedUrls.at(-1),
-    '/api/v1/system/admin/users?q=alice%40legacy&offset=0&limit=20',
+    '/api/v1/system/admin/users?q=founder_alice&offset=0&limit=20',
   )
   assert.equal(vm.offset, 0)
   assert.equal(vm.hasMore, false)

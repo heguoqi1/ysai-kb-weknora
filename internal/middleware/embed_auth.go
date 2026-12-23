@@ -158,10 +158,8 @@ func EmbedAuth(
 		user := &types.User{
 			ID:       fmt.Sprintf("embed-%s", channelID),
 			Username: fmt.Sprintf("embed-%s", channelID),
-			Email:    fmt.Sprintf("embed-%s@embed.local", channelID),
 			TenantID: ch.TenantID,
-			IsActive: true,
-		}
+			IsActive: true}
 		principal := types.Principal{
 			Type: types.PrincipalEmbedChannel,
 			ID:   fmt.Sprintf("%d:%s", ch.TenantID, ch.ID),

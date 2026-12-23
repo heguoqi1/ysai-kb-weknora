@@ -7,10 +7,9 @@ export type TenantRole = 'owner' | 'admin' | 'contributor' | 'viewer'
 export type TenantMemberStatus = 'active' | 'invited' | 'suspended'
 
 // TenantMember is the API projection of a (user, tenant) membership row,
-// already joined with the user's email/username/avatar by the backend.
+// already joined with the user's username/avatar by the backend.
 export interface TenantMember {
   user_id: string
-  email: string
   username: string
   avatar?: string
   role: TenantRole

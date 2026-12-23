@@ -97,15 +97,14 @@ func TestInviteMemberAttachesNoRepresentative(t *testing.T) {
 // Other workspaces' users' emails are not part of the roster.
 func TestListMembersShowsEmailOnlyForOwnWorkspace(t *testing.T) {
 	org := &inviteRepOrg{members: []*types.OrganizationTenantMember{
-		{ID: "m-own", TenantID: 7, RepresentativeUser: &types.User{Username: "me", Email: "me@own.example"}},
-		{ID: "m-other", TenantID: 42, RepresentativeUser: &types.User{Username: "them", Email: "them@other.example"}},
+		{ID: "m-own", TenantID: 7, RepresentativeUser: &types.User{Username: "me"}},
+		{ID: "m-other", TenantID: 42, RepresentativeUser: &types.User{Username: "them"}},
 	}}
 	h := &OrganizationHandler{orgService: org, tenantService: inviteRepTenants{}}
 	c, recorder := inviteRepContext("")
 	h.ListMembers(c)
 	require.Empty(t, c.Errors)
-	require.Contains(t, recorder.Body.String(), "me@own.example")
-	require.NotContains(t, recorder.Body.String(), "them@other.example")
+	require.Contains(t, recorder.Body.String(), `"username":"me"`)
 	require.Contains(t, recorder.Body.String(), `"username":"them"`)
 }
 

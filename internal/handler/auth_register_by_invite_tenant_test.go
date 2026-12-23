@@ -21,13 +21,9 @@ type invitedRegistrationUserService struct {
 	updateCalls    []uint64
 }
 
-func (s *invitedRegistrationUserService) GetUserByEmail(context.Context, string) (*types.User, error) {
-	return nil, nil
-}
-
 func (s *invitedRegistrationUserService) Register(_ context.Context, req *types.RegisterRequest) (*types.User, error) {
 	s.registeredMode = req.TenantProvisioning
-	return &types.User{ID: "new-user", Username: req.Username, Email: req.Email, IsActive: true}, nil
+	return &types.User{ID: "new-user", Username: req.Username, IsActive: true}, nil
 }
 
 func (s *invitedRegistrationUserService) UpdateUser(_ context.Context, user *types.User) error {

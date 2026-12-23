@@ -1151,8 +1151,7 @@ const filteredMembers = computed(() => {
   if (!query) return members.value
   return members.value.filter((m) =>
     (m.tenant_name || '').toLowerCase().includes(query) ||
-    (m.username || '').toLowerCase().includes(query) ||
-    (m.email || '').toLowerCase().includes(query)
+    (m.username || '').toLowerCase().includes(query)
   )
 })
 
@@ -1160,7 +1159,7 @@ const filteredJoinRequests = computed(() => {
   const query = joinRequestSearchQuery.value.trim().toLowerCase()
   if (!query) return joinRequests.value
   return joinRequests.value.filter((req) => {
-    const haystack = [req.username, req.email, req.user_id, req.message]
+    const haystack = [req.username, req.user_id, req.message]
       .filter(Boolean)
       .join(' ')
       .toLowerCase()
@@ -1169,12 +1168,10 @@ const filteredJoinRequests = computed(() => {
 })
 
 function joinRequestApplicantLabel(req: JoinRequestResponse): string {
-  return req.username || req.email || req.user_id
+  return req.username || req.user_id
 }
 
-function joinRequestApplicantSecondary(req: JoinRequestResponse): string {
-  const primary = joinRequestApplicantLabel(req)
-  if (req.email && req.email !== primary) return req.email
+function joinRequestApplicantSecondary(_req: JoinRequestResponse): string {
   return ''
 }
 

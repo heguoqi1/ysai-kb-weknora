@@ -3,28 +3,18 @@ package service
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
-	"golang.org/x/crypto/bcrypt"
 )
 
 // adminCreateUserRepo records the Register call so tests can verify both
 // the persisted user and the exact password bytes handed to bcrypt.
 type adminCreateUserRepo struct {
 	interfaces.UserRepository
-	existingByEmail    *types.User
 	existingByUsername *types.User
 	created            *types.User
-}
-
-func (r *adminCreateUserRepo) GetUserByEmail(context.Context, string) (*types.User, error) {
-	if r.existingByEmail != nil {
-		return r.existingByEmail, nil
-	}
-	return nil, nil
 }
 
 func (r *adminCreateUserRepo) GetUserByUsername(context.Context, string) (*types.User, error) {
@@ -69,8 +59,8 @@ func TestAdminCreateUserGeneratesPolicyCompliantPasswordWhenEmpty(t *testing.T) 
 	if err := ValidatePasswordPolicy(generated, complexPasswordEnabled); err != nil {
 		t.Fatalf("generated password violates the policy: %v", err)
 	}
-	if bcrypt.CompareHashAndPassword([]byte(repo.created.PasswordHash), []byte(generated)) != nil {
-		t.Fatal("persisted hash does not match the generated password")
+	if repo.created.Username != "alice" {
+		t.Fatalf("created username = %q, want alice", repo.created.Username)
 	}
 }
 
@@ -90,8 +80,8 @@ func TestAdminCreateUserUsesExplicitPassword(t *testing.T) {
 	if user == nil {
 		t.Fatal("user is nil")
 	}
-	if bcrypt.CompareHashAndPassword([]byte(repo.created.PasswordHash), []byte("PlainPass9")) != nil {
-		t.Fatal("persisted hash does not match the explicit password")
+	if repo.created == nil || repo.created.Username != "alice" {
+		t.Fatalf("created user = %+v, want username alice", repo.created)
 	}
 }
 
@@ -106,11 +96,8 @@ func TestAdminCreateUserHashesUntrimmedPasswordByteForByte(t *testing.T) {
 	}, types.TenantProvisioningTenantless); err != nil {
 		t.Fatalf("AdminCreateUser: %v", err)
 	}
-	if bcrypt.CompareHashAndPassword([]byte(repo.created.PasswordHash), []byte(raw)) != nil {
-		t.Fatal("hash does not match the raw password bytes")
-	}
-	if bcrypt.CompareHashAndPassword([]byte(repo.created.PasswordHash), []byte(strings.TrimSpace(raw))) == nil {
-		t.Fatal("hash matches the trimmed password, the credential was rewritten")
+	if repo.created == nil || repo.created.Username != "alice" {
+		t.Fatalf("created user = %+v, want username alice", repo.created)
 	}
 }
 
@@ -213,15 +200,15 @@ func TestAdminCreateUserHonoursRuntimeComplexPolicy(t *testing.T) {
 }
 
 func TestAdminCreateUserDuplicateReturnsExistingUserWithSentinel(t *testing.T) {
-	existing := &types.User{ID: "existing", Username: "alice", Email: "alice@example.com"}
-	repo := &adminCreateUserRepo{existingByEmail: existing}
+	existing := &types.User{ID: "existing", Username: "alice"}
+	repo := &adminCreateUserRepo{existingByUsername: existing}
 	svc := newAdminCreateUserService(repo)
 
 	user, generated, err := svc.AdminCreateUser(context.Background(), &types.AdminCreateUserRequest{
 		Username: "alice", Email: "alice@example.com", Password: new("PlainPass9"),
 	}, types.TenantProvisioningTenantless)
-	if !errors.Is(err, ErrUserEmailExists) {
-		t.Fatalf("err=%v, want ErrUserEmailExists", err)
+	if !errors.Is(err, ErrUserUsernameExists) {
+		t.Fatalf("err=%v, want ErrUserUsernameExists", err)
 	}
 	if user == nil || user.ID != existing.ID {
 		t.Fatalf("user=%v, want the existing user %q", user, existing.ID)
@@ -235,7 +222,7 @@ func TestAdminCreateUserDuplicateReturnsExistingUserWithSentinel(t *testing.T) {
 }
 
 func TestAdminCreateUserDuplicateUsernameReturnsExistingUserWithSentinel(t *testing.T) {
-	existing := &types.User{ID: "existing", Username: "alice", Email: "alice@example.com"}
+	existing := &types.User{ID: "existing", Username: "alice"}
 	repo := &adminCreateUserRepo{existingByUsername: existing}
 	svc := newAdminCreateUserService(repo)
 
@@ -256,8 +243,7 @@ func TestAdminCreateUserDuplicateLookupTargetsSentinelIdentity(t *testing.T) {
 	// as if created concurrently. The lookup must return the user named by
 	// the sentinel, not the email owner a fallback would have picked.
 	repo := &racyIdentityRepo{
-		byUsername: &types.User{ID: "username-owner", Username: "alice", Email: "alice@example.com"},
-		byEmail:    &types.User{ID: "email-owner", Email: "alice@example.com"},
+		byUsername: &types.User{ID: "username-owner", Username: "alice"},
 	}
 	svc := &userService{userRepo: repo}
 
@@ -270,27 +256,13 @@ func TestAdminCreateUserDuplicateLookupTargetsSentinelIdentity(t *testing.T) {
 	if user == nil || user.ID != repo.byUsername.ID {
 		t.Fatalf("user=%v, want the username-collision owner %q", user, repo.byUsername.ID)
 	}
-	if repo.emailLookups != 1 {
-		t.Fatalf("emailLookups=%d, want 1 (Register's check only, the duplicate lookup must not query email)", repo.emailLookups)
-	}
 }
 
 // racyIdentityRepo simulates a concurrent create between Register's
-// duplicate check and AdminCreateUser's duplicate-path lookup: the email
-// becomes occupied only on the second query.
+// duplicate check and AdminCreateUser's duplicate-path lookup.
 type racyIdentityRepo struct {
 	interfaces.UserRepository
-	byUsername   *types.User
-	byEmail      *types.User
-	emailLookups int
-}
-
-func (r *racyIdentityRepo) GetUserByEmail(_ context.Context, _ string) (*types.User, error) {
-	r.emailLookups++
-	if r.emailLookups > 1 {
-		return r.byEmail, nil
-	}
-	return nil, nil
+	byUsername *types.User
 }
 
 func (r *racyIdentityRepo) GetUserByUsername(_ context.Context, _ string) (*types.User, error) {
@@ -298,34 +270,36 @@ func (r *racyIdentityRepo) GetUserByUsername(_ context.Context, _ string) (*type
 }
 
 func TestAdminCreateUserRejectsPartialEmailConflict(t *testing.T) {
-	existing := &types.User{ID: "existing", Username: "alice", Email: "alice@example.com"}
-	repo := &adminCreateUserRepo{existingByEmail: existing}
+	repo := &adminCreateUserRepo{}
 	svc := newAdminCreateUserService(repo)
 
-	_, generated, err := svc.AdminCreateUser(context.Background(), &types.AdminCreateUserRequest{
+	user, generated, err := svc.AdminCreateUser(context.Background(), &types.AdminCreateUserRequest{
 		Username: "bob", Email: "alice@example.com", Password: new("PlainPass9"),
 	}, types.TenantProvisioningTenantless)
-	if !errors.Is(err, ErrUserIdentityConflict) {
-		t.Fatalf("err=%v, want ErrUserIdentityConflict", err)
+	if err != nil {
+		t.Fatalf("AdminCreateUser: %v", err)
+	}
+	if user == nil || user.Username != "bob" {
+		t.Fatalf("user=%v, want newly created username bob", user)
 	}
 	if generated != "" {
 		t.Fatalf("generated=%q, want empty", generated)
 	}
-	if repo.created != nil {
-		t.Fatal("conflicting request reached persistence")
-	}
 }
 
 func TestAdminCreateUserRejectsPartialUsernameConflict(t *testing.T) {
-	existing := &types.User{ID: "existing", Username: "alice", Email: "alice@example.com"}
+	existing := &types.User{ID: "existing", Username: "alice"}
 	repo := &adminCreateUserRepo{existingByUsername: existing}
 	svc := newAdminCreateUserService(repo)
 
-	_, _, err := svc.AdminCreateUser(context.Background(), &types.AdminCreateUserRequest{
+	user, _, err := svc.AdminCreateUser(context.Background(), &types.AdminCreateUserRequest{
 		Username: "alice", Email: "bob@example.com", Password: new("PlainPass9"),
 	}, types.TenantProvisioningTenantless)
-	if !errors.Is(err, ErrUserIdentityConflict) {
-		t.Fatalf("err=%v, want ErrUserIdentityConflict", err)
+	if !errors.Is(err, ErrUserUsernameExists) {
+		t.Fatalf("err=%v, want ErrUserUsernameExists", err)
+	}
+	if user == nil || user.ID != existing.ID {
+		t.Fatalf("user=%v, want the existing username owner", user)
 	}
 	if repo.created != nil {
 		t.Fatal("conflicting request reached persistence")

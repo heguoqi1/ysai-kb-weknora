@@ -139,8 +139,7 @@ func TestCreateTenantAllowsCrossTenantSuperuserWhenSelfServiceDisabled(t *testin
 		userService: &tenantPolicyUserService{user: &types.User{
 			ID:                  "super-user",
 			TenantID:            1,
-			CanAccessAllTenants: true,
-		}},
+			CanAccessAllTenants: true}},
 		config:           &config.Config{Tenant: &config.TenantConfig{}},
 		systemSettingSvc: &tenantPolicySettingService{enabled: false},
 	}
@@ -165,9 +164,7 @@ func TestAuthMeProjectsTenantCreationCapability(t *testing.T) {
 	h := &AuthHandler{
 		userService: &tenantPolicyUserService{user: &types.User{
 			ID:       "tenantless-user",
-			Username: "tenantless",
-			Email:    "tenantless@example.com",
-		}},
+			Username: "tenantless"}},
 		configInfo:       &config.Config{Tenant: &config.TenantConfig{}},
 		systemSettingSvc: &tenantPolicySettingService{enabled: false},
 	}
@@ -189,9 +186,7 @@ func TestAuthMeHidesTenantCreationForRegularUserWhenSelfServiceEnabled(t *testin
 	h := &AuthHandler{
 		userService: &tenantPolicyUserService{user: &types.User{
 			ID:       "tenantless-user",
-			Username: "tenantless",
-			Email:    "tenantless@example.com",
-		}},
+			Username: "tenantless"}},
 		configInfo:       &config.Config{Tenant: &config.TenantConfig{}},
 		systemSettingSvc: &tenantPolicySettingService{enabled: true},
 	}

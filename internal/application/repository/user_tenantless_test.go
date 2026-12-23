@@ -23,11 +23,8 @@ func TestUserRepositoryTenantlessCreateAndUpdateKeepNullTenantID(t *testing.T) {
 	user := &types.User{
 		ID:           "tenantless-user",
 		Username:     "before-update",
-		Email:        "tenantless@example.com",
-		PasswordHash: "hashed",
 		TenantID:     0,
-		IsActive:     true,
-	}
+		IsActive:     true}
 	if err := repo.CreateUser(context.Background(), user); err != nil {
 		t.Fatalf("CreateUser: %v", err)
 	}
@@ -75,10 +72,10 @@ func TestUserRepositorySearchUsersEscapesLikeWildcards(t *testing.T) {
 
 	repo := NewUserRepository(db)
 	for _, u := range []*types.User{
-		{ID: "u-underscore", Username: "a_b", Email: "a_b@example.com", PasswordHash: "h", IsActive: true},
-		{ID: "u-anychar", Username: "axb", Email: "axb@example.com", PasswordHash: "h", IsActive: true},
-		{ID: "u-alice", Username: "alice", Email: "alice@example.com", PasswordHash: "h", IsActive: true},
-		{ID: "u-percent", Username: "pct%user", Email: "pct%user@example.com", PasswordHash: "h", IsActive: true},
+		{ID: "u-underscore", Username: "a_b", IsActive: true},
+		{ID: "u-anychar", Username: "axb", IsActive: true},
+		{ID: "u-alice", Username: "alice", IsActive: true},
+		{ID: "u-percent", Username: "pct%user", IsActive: true},
 	} {
 		if err := repo.CreateUser(context.Background(), u); err != nil {
 			t.Fatalf("CreateUser %s: %v", u.Username, err)

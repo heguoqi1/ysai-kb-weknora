@@ -111,10 +111,6 @@ type User struct {
 	ID string `json:"id"         gorm:"type:varchar(36);primaryKey"`
 	// Username of the user
 	Username string `json:"username"   gorm:"type:varchar(100);uniqueIndex;not null"`
-	// Email address of the user
-	Email string `json:"email"      gorm:"type:varchar(255);uniqueIndex;not null"`
-	// Hashed password of the user
-	PasswordHash string `json:"-"          gorm:"type:varchar(255);not null"`
 	// Avatar URL of the user
 	Avatar string `json:"avatar"     gorm:"type:varchar(500)"`
 	// Workspace ID that the user belongs to
@@ -297,7 +293,6 @@ type RegisterResponse struct {
 type UserInfo struct {
 	ID                  string          `json:"id" extensions:"x-agent"`
 	Username            string          `json:"username" extensions:"x-agent"`
-	Email               string          `json:"email" extensions:"x-agent"`
 	Avatar              string          `json:"avatar"`
 	TenantID            uint64          `json:"tenant_id" extensions:"x-agent"`
 	IsActive            bool            `json:"is_active" extensions:"x-agent"`
@@ -313,7 +308,6 @@ func (u *User) ToUserInfo() *UserInfo {
 	return &UserInfo{
 		ID:                  u.ID,
 		Username:            u.Username,
-		Email:               u.Email,
 		Avatar:              u.Avatar,
 		TenantID:            u.TenantID,
 		IsActive:            u.IsActive,

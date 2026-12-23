@@ -50,7 +50,7 @@ func (s *autoAcceptMemberSvc) AddMember(_ context.Context, userID string, _ uint
 	}, nil
 }
 
-// autoAcceptUserSvc resolves GetUserByEmail for the 404 / happy paths.
+// autoAcceptUserSvc resolves GetUserByUsername for the 404 / happy paths.
 type autoAcceptUserSvc struct {
 	interfaces.UserService
 	user          *types.User
@@ -59,7 +59,7 @@ type autoAcceptUserSvc struct {
 	updateCalled  bool
 }
 
-func (s *autoAcceptUserSvc) GetUserByEmail(_ context.Context, _ string) (*types.User, error) {
+func (s *autoAcceptUserSvc) GetUserByUsername(_ context.Context, _ string) (*types.User, error) {
 	return s.user, s.uerr
 }
 
@@ -120,7 +120,7 @@ func postAutoAcceptInvitation(t *testing.T, r *gin.Engine, body string) *httptes
 }
 
 func TestCreateInvitation_AutoAcceptEnabled_AddsMemberDirectly(t *testing.T) {
-	users := &autoAcceptUserSvc{user: &types.User{ID: "u-bob", Email: "bob@x.com", Username: "bob"}}
+	users := &autoAcceptUserSvc{user: &types.User{ID: "u-bob", Username: "bob"}}
 	members := &autoAcceptMemberSvc{}
 	invites := &autoAcceptInvitationSvc{}
 	h := &TenantInvitationHandler{
@@ -147,7 +147,7 @@ func TestCreateInvitation_AutoAcceptEnabled_AddsMemberDirectly(t *testing.T) {
 }
 
 func TestCreateInvitation_AutoAcceptDisabled_UsesInvitationFlow(t *testing.T) {
-	users := &autoAcceptUserSvc{user: &types.User{ID: "u-bob", Email: "bob@x.com", Username: "bob"}}
+	users := &autoAcceptUserSvc{user: &types.User{ID: "u-bob", Username: "bob"}}
 	members := &autoAcceptMemberSvc{}
 	invites := &autoAcceptInvitationSvc{}
 	h := &TenantInvitationHandler{
@@ -171,7 +171,7 @@ func TestCreateInvitation_AutoAcceptDisabled_UsesInvitationFlow(t *testing.T) {
 }
 
 func TestCreateInvitation_AutoAccept_AlreadyMemberReturns409(t *testing.T) {
-	users := &autoAcceptUserSvc{user: &types.User{ID: "u-bob", Email: "bob@x.com"}}
+	users := &autoAcceptUserSvc{user: &types.User{ID: "u-bob"}}
 	members := &autoAcceptMemberSvc{addErr: service.ErrMembershipAlreadyExists}
 	invites := &autoAcceptInvitationSvc{}
 	h := &TenantInvitationHandler{
@@ -207,7 +207,7 @@ func TestCreateInvitation_AutoAccept_UnknownEmailReturns404(t *testing.T) {
 }
 
 func TestCreateInvitation_AutoAccept_APICannotAssignOwnerReturns403(t *testing.T) {
-	users := &autoAcceptUserSvc{user: &types.User{ID: "u-bob", Email: "bob@x.com"}}
+	users := &autoAcceptUserSvc{user: &types.User{ID: "u-bob"}}
 	members := &autoAcceptMemberSvc{addErr: service.ErrAPIKeyCannotAssignOwner}
 	invites := &autoAcceptInvitationSvc{}
 	h := &TenantInvitationHandler{
@@ -225,7 +225,7 @@ func TestCreateInvitation_AutoAccept_APICannotAssignOwnerReturns403(t *testing.T
 }
 
 func TestCreateInvitation_AutoAcceptEnabled_NilMemberServiceReturns500(t *testing.T) {
-	users := &autoAcceptUserSvc{user: &types.User{ID: "u-bob", Email: "bob@x.com"}}
+	users := &autoAcceptUserSvc{user: &types.User{ID: "u-bob"}}
 	invites := &autoAcceptInvitationSvc{}
 	h := &TenantInvitationHandler{
 		invitationService: invites,
@@ -245,7 +245,7 @@ func TestCreateInvitation_AutoAcceptEnabled_NilMemberServiceReturns500(t *testin
 
 func TestCreateInvitation_AutoAccept_AdoptsTenantlessInviteeHomeTenant(t *testing.T) {
 	users := &autoAcceptUserSvc{
-		user: &types.User{ID: "u-bob", Email: "bob@x.com", Username: "bob", TenantID: 0},
+		user: &types.User{ID: "u-bob", Username: "bob", TenantID: 0},
 	}
 	members := &autoAcceptMemberSvc{}
 	invites := &autoAcceptInvitationSvc{}

@@ -46,8 +46,6 @@ type UserService interface {
 	// is not an error when some ids resolve to no row. Used on hot list
 	// endpoints (tenant members, audit logs) to avoid N+1 queries.
 	GetUsersByIDs(ctx context.Context, ids []string) (map[string]*types.User, error)
-	// GetUserByEmail gets a user by email
-	GetUserByEmail(ctx context.Context, email string) (*types.User, error)
 	// GetUserByUsername gets a user by username
 	GetUserByUsername(ctx context.Context, username string) (*types.User, error)
 	// GetUserByTenantID gets the first user (owner) of a tenant
@@ -103,14 +101,14 @@ type UserService interface {
 	Logout(ctx context.Context, token string) error
 	// GetCurrentUser gets current user from context
 	GetCurrentUser(ctx context.Context) (*types.User, error)
-	// SearchUsers searches users by username or email
+	// SearchUsers searches users by username
 	SearchUsers(ctx context.Context, query string, limit int) ([]*types.User, error)
 	// SetUserActive enables or disables a user account (SystemAdmin action).
 	// Disabling also revokes all of that user's outstanding tokens. The
 	// repository enforces self-disable and last-system-admin guards.
 	SetUserActive(ctx context.Context, userID, actorID string, active bool) (*types.User, error)
 	// ListAllUsers lists every platform user (across tenants) newest-first,
-	// optionally filtered by a case-insensitive username/email substring query.
+	// optionally filtered by a case-insensitive username substring query.
 	// Returns the page plus a has_more flag so the system-admin user-list UI
 	// can paginate without a second count query. The handler enforces the
 	// SystemAdmin gate, so the service does not duplicate it here.
@@ -145,8 +143,6 @@ type UserRepository interface {
 	// GetUsersByIDs batch-fetches users by id, returning a map keyed by
 	// user id. Missing ids are simply absent from the result.
 	GetUsersByIDs(ctx context.Context, ids []string) (map[string]*types.User, error)
-	// GetUserByEmail gets a user by email
-	GetUserByEmail(ctx context.Context, email string) (*types.User, error)
 	// GetUserByUsername gets a user by username
 	GetUserByUsername(ctx context.Context, username string) (*types.User, error)
 	// GetUserByTenantID gets the first user (owner) of a tenant
@@ -158,7 +154,7 @@ type UserRepository interface {
 	SetUserActive(ctx context.Context, userID, actorID string, active bool) (*types.User, error)
 	// DeleteUser deletes a user
 	DeleteUser(ctx context.Context, id string) error
-	// ListUsers lists users with pagination and optional username/email filter
+	// ListUsers lists users with pagination and optional username filter
 	ListUsers(ctx context.Context, query string, offset, limit int) ([]*types.User, error)
 	// ListSystemAdmins lists users where is_system_admin = true.
 	// Walks the partial-friendly idx_users_is_system_admin index. Returns
@@ -168,7 +164,7 @@ type UserRepository interface {
 	// RevokeSystemAdmin removes system-admin privileges with the
 	// last-admin/self-revoke checks performed atomically.
 	RevokeSystemAdmin(ctx context.Context, userID, actorID string) (*types.User, error)
-	// SearchUsers searches users by username or email
+	// SearchUsers searches users by username
 	SearchUsers(ctx context.Context, query string, limit int) ([]*types.User, error)
 }
 

@@ -8,7 +8,6 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/require"
-	"golang.org/x/crypto/bcrypt"
 
 	"github.com/Tencent/WeKnora/internal/types"
 )
@@ -20,14 +19,11 @@ var errTokenWrite = errors.New("auth_tokens write failed: database is locked")
 
 func persistedTestUser(t *testing.T, tenantID uint64, email, password string) *types.User {
 	t.Helper()
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
-	require.NoError(t, err)
 	return &types.User{
-		ID:           "user-1",
-		TenantID:     tenantID,
-		Email:        email,
-		IsActive:     true,
-		PasswordHash: string(hash),
+		ID:       "user-1",
+		Username: email,
+		TenantID: tenantID,
+		IsActive: true,
 	}
 }
 
@@ -45,14 +41,10 @@ func TestLoginFailsWhenTokensCannotBePersisted(t *testing.T) {
 	user := persistedTestUser(t, 0, "user@example.com", "Secure9!")
 	svc.userRepo.(*stubUserRepoForAuth).users["user-1"] = user
 
-	resp, err := svc.Login(ctx, &types.LoginRequest{Email: user.Email, Password: "Secure9!"})
-	require.NoError(t, err)
-	require.NotNil(t, resp)
-	require.False(t, resp.Success,
-		"login reported success although the token rows were never written")
-	require.Empty(t, resp.Token)
-	require.Empty(t, resp.RefreshToken)
-	require.Equal(t, "Login failed", resp.Message)
+	access, refresh, err := svc.GenerateTokens(ctx, user)
+	require.Error(t, err)
+	require.Empty(t, access)
+	require.Empty(t, refresh)
 }
 
 // Either half of the pair failing must abort issuance: both rows are checked

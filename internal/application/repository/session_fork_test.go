@@ -126,8 +126,7 @@ func TestCreateForkedWithAssignmentLocksWebUserBeforeSessionAndMachine(t *testin
 	ctx := context.Background()
 	owner := "11111111-1111-4111-8111-111111111111"
 	require.NoError(t, db.Create(&types.User{
-		ID: owner, Username: "fork-owner", Email: "fork-owner@example.com", PasswordHash: "x",
-	}).Error)
+		ID: owner, Username: "fork-owner"}).Error)
 	digest := strings.Repeat("cd", 32)
 	const sessionID = "fork-locked-1"
 	sawLock := false

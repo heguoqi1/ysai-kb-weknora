@@ -278,9 +278,6 @@ func (r *cleanupUserRepo) GetUserByID(_ context.Context, id string) (*types.User
 func (r *cleanupUserRepo) GetUsersByIDs(context.Context, []string) (map[string]*types.User, error) {
 	return nil, nil
 }
-func (r *cleanupUserRepo) GetUserByEmail(context.Context, string) (*types.User, error) {
-	return nil, nil
-}
 func (r *cleanupUserRepo) GetUserByUsername(context.Context, string) (*types.User, error) {
 	return nil, nil
 }

@@ -52,7 +52,6 @@ export interface OrganizationMember {
   user_id: string
   representative_user_id?: string
   username: string
-  email: string
   avatar?: string
   role: 'admin' | 'editor' | 'viewer'
   tenant_id: number
@@ -206,7 +205,6 @@ export interface JoinRequestResponse {
   id: string
   user_id: string
   username: string
-  email: string
   message: string
   request_type: 'join' | 'upgrade' // 'join' for new member, 'upgrade' for role upgrade
   prev_role?: string // Previous role (only for upgrade requests)
@@ -256,7 +254,6 @@ export interface InviteMemberRequest {
 export interface UserSearchResult {
   id: string
   username: string
-  email: string
   avatar?: string
 }
 
@@ -270,7 +267,6 @@ export interface TenantInviteCandidate {
   tenant_name: string
   representative_user_id: string
   representative_username: string
-  representative_email: string
   representative_avatar?: string
 }
 

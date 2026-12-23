@@ -15,7 +15,6 @@ export interface LoginResponse {
   user?: {
     id: string
     username: string
-    email: string
     avatar?: string
     tenant_id: number
     can_access_all_tenants?: boolean
@@ -82,7 +81,6 @@ export interface RegisterResponse {
     user: {
       id: string
       username: string
-      email: string
     }
     tenant: {
       id: string
@@ -114,7 +112,6 @@ export interface UserPreferences {
 export interface UserInfo {
   id: string
   username: string
-  email: string
   avatar?: string
   tenant_id: string
   can_access_all_tenants?: boolean
@@ -154,7 +151,6 @@ export function userInfoFromApi(
   return {
     id: u?.id || '',
     username: u?.username || '',
-    email: u?.email || '',
     avatar: u?.avatar,
     tenant_id: String(tid) || '',
     can_access_all_tenants: u?.can_access_all_tenants === true,

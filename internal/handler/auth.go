@@ -2,12 +2,10 @@ package handler
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	stderrors "errors"
-	"fmt"
 	"net/http"
 	"strings"
 
@@ -245,7 +243,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		User:    user,
 	}
 
-	logger.Infof(ctx, "User registered successfully: %s", secutils.SanitizeForLog(user.Email))
+	logger.Infof(ctx, "User registered successfully: %s", secutils.SanitizeForLog(user.Username))
 	c.JSON(http.StatusCreated, response)
 }
 
@@ -867,7 +865,7 @@ func (h *AuthHandler) GetCurrentUser(c *gin.Context) {
 	if activeTenantID > 0 {
 		tenant, err = h.tenantService.GetTenantByID(ctx, activeTenantID)
 		if err != nil {
-			logger.Warnf(ctx, "Failed to get tenant info for user %s, tenant ID %d: %v", user.Email, activeTenantID, err)
+			logger.Warnf(ctx, "Failed to get tenant info for user %s, tenant ID %d: %v", user.Username, activeTenantID, err)
 			// Don't fail the request if tenant info is not available
 		}
 	}
@@ -949,7 +947,7 @@ func (h *AuthHandler) UpdateMyPreferences(c *gin.Context) {
 	}
 	prefs, err := h.userService.UpdateUserPreferences(ctx, user.ID, patch)
 	if err != nil {
-		logger.Errorf(ctx, "Failed to update preferences for user %s: %v", user.Email, err)
+		logger.Errorf(ctx, "Failed to update preferences for user %s: %v", user.Username, err)
 		appErr := errors.NewBadRequestError("Failed to update preferences").WithDetails(err.Error())
 		c.Error(appErr)
 		return
@@ -1029,7 +1027,7 @@ func (h *AuthHandler) ChangePassword(c *gin.Context) {
 		}
 	}
 
-	logger.Infof(ctx, "Password changed successfully for user: %s", user.Email)
+	logger.Infof(ctx, "Password changed successfully for user: %s", user.Username)
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "Password changed successfully",
@@ -1138,25 +1136,14 @@ func (h *AuthHandler) AutoSetup(c *gin.Context) {
 		return
 	}
 
-	const defaultEmail = "admin@weknora.local"
+	const defaultUsername = "admin"
 
-	user, _ := h.userService.GetUserByEmail(ctx, defaultEmail)
+	user, _ := h.userService.GetUserByUsername(ctx, defaultUsername)
 	if user == nil {
 		logger.Info(ctx, "Auto-setup: creating default user and tenant for lite edition")
 
-		randomBytes := make([]byte, 24)
-		if _, err := rand.Read(randomBytes); err != nil {
-			appErr := errors.NewInternalServerError("auto-setup failed: unable to generate credentials")
-			c.Error(appErr)
-			return
-		}
-		randomPassword := base64.RawURLEncoding.EncodeToString(randomBytes)
-		randomUsername := fmt.Sprintf("user_%s", base64.RawURLEncoding.EncodeToString(randomBytes[:6]))
-
 		_, err := h.userService.Register(ctx, &types.RegisterRequest{
-			Username: randomUsername,
-			Email:    defaultEmail,
-			Password: randomPassword,
+			Username: defaultUsername,
 		})
 		if err != nil {
 			logger.Errorf(ctx, "Auto-setup: failed to register default user: %v", err)
@@ -1164,7 +1151,7 @@ func (h *AuthHandler) AutoSetup(c *gin.Context) {
 			c.Error(appErr)
 			return
 		}
-		user, _ = h.userService.GetUserByEmail(ctx, defaultEmail)
+		user, _ = h.userService.GetUserByUsername(ctx, defaultUsername)
 		if user == nil {
 			appErr := errors.NewInternalServerError("auto-setup failed: user not found after registration")
 			c.Error(appErr)
@@ -1252,7 +1239,7 @@ func (h *AuthHandler) ValidateToken(c *gin.Context) {
 		return
 	}
 
-	logger.Infof(ctx, "Token validated successfully for user: %s", user.Email)
+	logger.Infof(ctx, "Token validated successfully for user: %s", user.Username)
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "Token is valid",

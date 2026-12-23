@@ -16,8 +16,8 @@ type desktopTestUsers struct {
 	minted int
 }
 
-func (s *desktopTestUsers) GetUserByEmail(context.Context, string) (*types.User, error) {
-	return &types.User{ID: "test-user", TenantID: 1}, nil
+func (s *desktopTestUsers) GetUserByUsername(context.Context, string) (*types.User, error) {
+	return &types.User{ID: "test-user", Username: "admin", TenantID: 1}, nil
 }
 
 func (s *desktopTestUsers) GenerateTokens(context.Context, *types.User) (string, string, error) {

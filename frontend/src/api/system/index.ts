@@ -287,7 +287,6 @@ export function checkStorageEngine(req: StorageCheckRequest): Promise<{ data: St
 export interface SystemAdminUser {
   id: string
   username: string
-  email: string
   avatar?: string
   is_active: boolean
   is_system_admin: boolean

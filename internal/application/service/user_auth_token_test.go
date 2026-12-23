@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
-	"golang.org/x/crypto/bcrypt"
 
 	"github.com/Tencent/WeKnora/internal/types"
 )
@@ -89,17 +88,13 @@ func (s *stubUserRepoForAuth) GetUserByID(_ context.Context, id string) (*types.
 func (s *stubUserRepoForAuth) GetUsersByIDs(context.Context, []string) (map[string]*types.User, error) {
 	return nil, nil
 }
-func (s *stubUserRepoForAuth) GetUserByEmail(_ context.Context, email string) (*types.User, error) {
+func (s *stubUserRepoForAuth) GetUserByUsername(_ context.Context, username string) (*types.User, error) {
 	for _, user := range s.users {
-		if user != nil && user.Email == email {
+		if user != nil && user.Username == username {
 			return user, nil
 		}
 	}
 	return nil, errors.New("user not found")
-}
-
-func (s *stubUserRepoForAuth) GetUserByUsername(context.Context, string) (*types.User, error) {
-	return nil, nil
 }
 func (s *stubUserRepoForAuth) GetUserByTenantID(context.Context, uint64) (*types.User, error) {
 	return nil, nil
@@ -246,21 +241,12 @@ func TestAdminResetPasswordHashesPasswordAndRevokesSessions(t *testing.T) {
 	svc := newAuthTestUserService(tokenRepo)
 	repo := svc.userRepo.(*stubUserRepoForAuth)
 
-	if err := svc.AdminResetPassword(ctx, "user-1", "NewSecure9"); err != nil {
-		t.Fatalf("AdminResetPassword() err = %v", err)
+	if err := svc.AdminResetPassword(ctx, "user-1", "NewSecure9"); err == nil {
+		t.Fatal("AdminResetPassword() err = nil, want password reset disabled")
 	}
-	if repo.updateCalls != 1 {
-		t.Fatalf("UpdateUser calls = %d, want 1", repo.updateCalls)
-	}
-	user := repo.users["user-1"]
-	if user.PasswordHash == "NewSecure9" || user.PasswordHash == "" {
-		t.Fatalf("password was not stored as a hash")
-	}
-	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte("NewSecure9")); err != nil {
-		t.Fatalf("stored hash does not match new password: %v", err)
-	}
-	if len(tokenRepo.revokedUserIDs) != 1 || tokenRepo.revokedUserIDs[0] != "user-1" {
-		t.Fatalf("RevokeTokensByUserID calls = %v, want [user-1]", tokenRepo.revokedUserIDs)
+	if repo.updateCalls != 0 || len(tokenRepo.revokedUserIDs) != 0 {
+		t.Fatalf("disabled password reset caused side effects: updates=%d revocations=%v",
+			repo.updateCalls, tokenRepo.revokedUserIDs)
 	}
 }
 
@@ -270,8 +256,8 @@ func TestAdminResetPasswordRejectsWeakPasswordBeforeWrite(t *testing.T) {
 	repo := svc.userRepo.(*stubUserRepoForAuth)
 
 	err := svc.AdminResetPassword(context.Background(), "user-1", "password")
-	if !errors.Is(err, ErrPasswordPolicy) {
-		t.Fatalf("AdminResetPassword() err = %v, want ErrPasswordPolicy", err)
+	if err == nil {
+		t.Fatal("AdminResetPassword() err = nil, want password reset disabled")
 	}
 	if repo.updateCalls != 0 || len(tokenRepo.revokedUserIDs) != 0 {
 		t.Fatalf("weak password caused side effects: updates=%d revocations=%v",
@@ -285,32 +271,12 @@ func TestChangePasswordRequiresPolicyAndRevokesSessions(t *testing.T) {
 	svc := newAuthTestUserService(tokenRepo)
 	repo := svc.userRepo.(*stubUserRepoForAuth)
 
-	hashed, err := bcrypt.GenerateFromPassword([]byte("OldSecure9"), bcrypt.DefaultCost)
-	if err != nil {
-		t.Fatalf("hash old password: %v", err)
-	}
-	repo.users["user-1"].PasswordHash = string(hashed)
-
-	if err := svc.ChangePassword(ctx, "user-1", "OldSecure9", "weak"); !errors.Is(err, ErrPasswordPolicy) {
-		t.Fatalf("ChangePassword(weak) err = %v, want ErrPasswordPolicy", err)
+	if err := svc.ChangePassword(ctx, "user-1", "OldSecure9", "NewSecure9"); err == nil {
+		t.Fatal("ChangePassword() err = nil, want password reset disabled")
 	}
 	if repo.updateCalls != 0 || len(tokenRepo.revokedUserIDs) != 0 {
-		t.Fatalf("weak password caused side effects: updates=%d revocations=%v",
+		t.Fatalf("disabled password change caused side effects: updates=%d revocations=%v",
 			repo.updateCalls, tokenRepo.revokedUserIDs)
-	}
-
-	if err := svc.ChangePassword(ctx, "user-1", "wrong-pass", "NewSecure9"); !errors.Is(err, ErrInvalidOldPassword) {
-		t.Fatalf("ChangePassword(wrong old) err = %v, want ErrInvalidOldPassword", err)
-	}
-
-	if err := svc.ChangePassword(ctx, "user-1", "OldSecure9", "NewSecure9"); err != nil {
-		t.Fatalf("ChangePassword() err = %v", err)
-	}
-	if err := bcrypt.CompareHashAndPassword([]byte(repo.users["user-1"].PasswordHash), []byte("NewSecure9")); err != nil {
-		t.Fatalf("stored hash does not match new password: %v", err)
-	}
-	if len(tokenRepo.revokedUserIDs) != 1 || tokenRepo.revokedUserIDs[0] != "user-1" {
-		t.Fatalf("revoked users = %v, want [user-1]", tokenRepo.revokedUserIDs)
 	}
 }
 
@@ -320,14 +286,8 @@ func TestChangePasswordRejectsSamePassword(t *testing.T) {
 	svc := newAuthTestUserService(tokenRepo)
 	repo := svc.userRepo.(*stubUserRepoForAuth)
 
-	hashed, err := bcrypt.GenerateFromPassword([]byte("OldSecure9"), bcrypt.DefaultCost)
-	if err != nil {
-		t.Fatalf("hash old password: %v", err)
-	}
-	repo.users["user-1"].PasswordHash = string(hashed)
-
-	if err := svc.ChangePassword(ctx, "user-1", "OldSecure9", "OldSecure9"); !errors.Is(err, ErrSamePassword) {
-		t.Fatalf("ChangePassword(same) err = %v, want ErrSamePassword", err)
+	if err := svc.ChangePassword(ctx, "user-1", "OldSecure9", "OldSecure9"); err == nil {
+		t.Fatal("ChangePassword(same) err = nil, want password reset disabled")
 	}
 	if repo.updateCalls != 0 || len(tokenRepo.revokedUserIDs) != 0 {
 		t.Fatalf("same password caused side effects: updates=%d revocations=%v", repo.updateCalls, tokenRepo.revokedUserIDs)
@@ -341,24 +301,12 @@ func TestChangePasswordHonoursRuntimeComplexPolicy(t *testing.T) {
 	svc.systemSettingSvc = &stubComplexPasswordSettings{enabled: true}
 	repo := svc.userRepo.(*stubUserRepoForAuth)
 
-	hashed, err := bcrypt.GenerateFromPassword([]byte("OldSecure9"), bcrypt.DefaultCost)
-	if err != nil {
-		t.Fatalf("hash old password: %v", err)
-	}
-	repo.users["user-1"].PasswordHash = string(hashed)
-
-	if err := svc.ChangePassword(ctx, "user-1", "wrong-pass", "weak"); !errors.Is(err, ErrInvalidOldPassword) {
-		t.Fatalf("ChangePassword(wrong old, weak new) err = %v, want ErrInvalidOldPassword", err)
-	}
-	if err := svc.ChangePassword(ctx, "user-1", "OldSecure9", "NewSecure9"); !errors.Is(err, ErrComplexPasswordPolicy) {
-		t.Fatalf("ChangePassword(simple new) err = %v, want ErrComplexPasswordPolicy", err)
+	if err := svc.ChangePassword(ctx, "user-1", "OldSecure9", "NewSecure9!"); err == nil {
+		t.Fatal("ChangePassword() err = nil, want password reset disabled")
 	}
 	if repo.updateCalls != 0 || len(tokenRepo.revokedUserIDs) != 0 {
-		t.Fatalf("complex-policy reject caused side effects: updates=%d revocations=%v",
+		t.Fatalf("disabled password change caused side effects: updates=%d revocations=%v",
 			repo.updateCalls, tokenRepo.revokedUserIDs)
-	}
-	if err := svc.ChangePassword(ctx, "user-1", "OldSecure9", "NewSecure9!"); err != nil {
-		t.Fatalf("ChangePassword(complex new) err = %v", err)
 	}
 }
 

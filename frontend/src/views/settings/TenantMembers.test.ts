@@ -107,7 +107,7 @@ type MembersFixture = Awaited<ReturnType<typeof membersFixture>>
 
 function member(userId: string, username = userId): TenantMember {
   return {
-    user_id: userId, username, email: `${userId}@example.test`,
+    user_id: userId, username,
     role: 'viewer', status: 'active', joined_at: '2026-10-26T00:00:00Z',
   }
 }

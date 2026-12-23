@@ -773,10 +773,7 @@ func pickUserDisplayName(u *types.User) string {
 	if u == nil {
 		return ""
 	}
-	if u.Username != "" {
-		return u.Username
-	}
-	return u.Email
+	return u.Username
 }
 
 // TogglePinKnowledgeBase godoc

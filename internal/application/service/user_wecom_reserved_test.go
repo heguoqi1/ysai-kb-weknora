@@ -18,10 +18,6 @@ type registerUserRepo struct {
 	created []*types.User
 }
 
-func (r *registerUserRepo) GetUserByEmail(context.Context, string) (*types.User, error) {
-	return nil, apprepo.ErrUserNotFound
-}
-
 func (r *registerUserRepo) GetUserByUsername(context.Context, string) (*types.User, error) {
 	return nil, apprepo.ErrUserNotFound
 }
@@ -96,7 +92,7 @@ func TestRegisterAllowsOrdinaryAccounts(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Register(%q, %q): %v", tc.username, tc.email, err)
 			}
-			if user == nil || user.Username != tc.username || user.Email != tc.email {
+			if user == nil || user.Username != tc.username {
 				t.Fatalf("Register(%q, %q) = %+v", tc.username, tc.email, user)
 			}
 			if len(repo.created) != 1 {

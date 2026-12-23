@@ -73,8 +73,7 @@ func assertPasswordRegisterDisabled(t *testing.T, w *httptest.ResponseRecorder) 
 
 func TestCreateSystemUserDisabled(t *testing.T) {
 	users := &createUserService{createdUser: &types.User{
-		ID: "u1", Username: "alice", Email: "alice@example.com",
-	}}
+		ID: "u1", Username: "alice"}}
 	h := &SystemHandler{userSvc: users}
 	r := createSystemUserRouter(h, "admin-user")
 

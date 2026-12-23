@@ -144,8 +144,7 @@ func TestRequireRole_CrossTenantSuperuserBypass(t *testing.T) {
 		ctx = context.WithValue(ctx, types.TenantRoleContextKey, types.TenantRoleViewer)
 		ctx = context.WithValue(ctx, types.UserIDContextKey, "su1")
 		ctx = context.WithValue(ctx, types.UserContextKey, &types.User{
-			ID: "su1", CanAccessAllTenants: true,
-		})
+			ID: "su1", CanAccessAllTenants: true})
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
 	})
@@ -297,8 +296,7 @@ func TestRequireOwnershipOrRole_CrossTenantSuperuserBypass(t *testing.T) {
 		ctx = context.WithValue(ctx, types.TenantRoleContextKey, types.TenantRoleAdmin)
 		ctx = context.WithValue(ctx, types.UserIDContextKey, "su1")
 		ctx = context.WithValue(ctx, types.UserContextKey, &types.User{
-			ID: "su1", CanAccessAllTenants: true,
-		})
+			ID: "su1", CanAccessAllTenants: true})
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
 	})

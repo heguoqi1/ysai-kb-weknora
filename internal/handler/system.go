@@ -1430,7 +1430,7 @@ func (h *SystemHandler) PromoteUserToSystemAdmin(c *gin.Context) {
 	case userID != "":
 		user, err = h.userSvc.GetUserByID(ctx, userID)
 	default:
-		user, err = h.userSvc.GetUserByEmail(ctx, email)
+		user, err = h.userSvc.GetUserByUsername(ctx, email)
 	}
 	if err != nil {
 		logger.Errorf(ctx, "Error fetching user (id=%q email=%q): %v", userID, email, err)
@@ -1447,7 +1447,6 @@ func (h *SystemHandler) PromoteUserToSystemAdmin(c *gin.Context) {
 		// success. We still emit an audit row so probing the endpoint
 		// leaves a forensic trail (idempotent=true marks it as noop).
 		h.emitAdminAudit(ctx, types.AuditActionSystemAdminPromoted, user, map[string]any{
-			"target_email":    user.Email,
 			"target_username": user.Username,
 			"idempotent":      true,
 		})
@@ -1463,7 +1462,6 @@ func (h *SystemHandler) PromoteUserToSystemAdmin(c *gin.Context) {
 
 	logger.Infof(ctx, "User %s (ID: %s) promoted to system admin", user.Username, user.ID)
 	h.emitAdminAudit(ctx, types.AuditActionSystemAdminPromoted, user, map[string]any{
-		"target_email":    user.Email,
 		"target_username": user.Username,
 		"idempotent":      false,
 	})
@@ -1507,7 +1505,6 @@ func (h *SystemHandler) RevokeSystemAdmin(c *gin.Context) {
 		// Real revoke — privileges were actually removed.
 		logger.Infof(ctx, "System admin privileges revoked from user %s (ID: %s)", user.Username, user.ID)
 		h.emitAdminAudit(ctx, types.AuditActionSystemAdminRevoked, user, map[string]any{
-			"target_email":    user.Email,
 			"target_username": user.Username,
 			"changed":         true,
 		})
@@ -1526,7 +1523,6 @@ func (h *SystemHandler) RevokeSystemAdmin(c *gin.Context) {
 		}
 		logger.Infof(ctx, "Revoke noop (user %s was not a system admin)", user.ID)
 		h.emitAdminAudit(ctx, types.AuditActionSystemAdminRevoked, user, map[string]any{
-			"target_email":    user.Email,
 			"target_username": user.Username,
 			"changed":         false,
 		})
@@ -1773,7 +1769,7 @@ func (h *SystemHandler) ResetUserPassword(c *gin.Context) {
 		return
 	}
 
-	user, err := h.userSvc.GetUserByEmail(ctx, req.Email)
+	user, err := h.userSvc.GetUserByUsername(ctx, req.Email)
 	if err != nil || user == nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
 		return
@@ -1796,7 +1792,6 @@ func (h *SystemHandler) ResetUserPassword(c *gin.Context) {
 
 	logger.Infof(ctx, "Password reset by system administrator for user ID: %s", user.ID)
 	h.emitAdminAudit(ctx, types.AuditActionSystemUserPasswordReset, user, map[string]any{
-		"target_email":     user.Email,
 		"target_username":  user.Username,
 		"sessions_revoked": true,
 	})
@@ -1867,7 +1862,6 @@ func (h *SystemHandler) CreateSystemUser(c *gin.Context) {
 			}
 			logger.Infof(ctx, "Create user noop (identity already exists, ID: %s)", user.ID)
 			h.emitAdminAudit(ctx, types.AuditActionSystemUserCreated, user, map[string]any{
-				"target_email":       user.Email,
 				"target_username":    user.Username,
 				"password_generated": false,
 				"idempotent":         true,
@@ -1886,7 +1880,6 @@ func (h *SystemHandler) CreateSystemUser(c *gin.Context) {
 
 	logger.Infof(ctx, "System admin created user %s (ID: %s)", user.Username, user.ID)
 	h.emitAdminAudit(ctx, types.AuditActionSystemUserCreated, user, map[string]any{
-		"target_email":       user.Email,
 		"target_username":    user.Username,
 		"password_generated": generatedPassword != "",
 		"idempotent":         false,
@@ -2442,11 +2435,8 @@ func (h *SystemHandler) enrichSettingsModifiedBy(ctx context.Context, rows []*ty
 		// for older rows where username may be empty (legacy seeded
 		// admins). Both empty → leave LastModifiedByName empty so the
 		// UI's UUID-prefix fallback kicks in.
-		switch {
-		case strings.TrimSpace(u.Username) != "":
+		if strings.TrimSpace(u.Username) != "" {
 			r.LastModifiedByName = u.Username
-		case strings.TrimSpace(u.Email) != "":
-			r.LastModifiedByName = u.Email
 		}
 	}
 }

@@ -24,10 +24,6 @@ func (r *provisioningUserRepo) ListSystemAdmins(context.Context, int, int) ([]*t
 	return nil, 0, r.listAdminErr
 }
 
-func (r *provisioningUserRepo) GetUserByEmail(context.Context, string) (*types.User, error) {
-	return nil, nil
-}
-
 func (r *provisioningUserRepo) GetUserByUsername(context.Context, string) (*types.User, error) {
 	return nil, nil
 }
@@ -241,8 +237,8 @@ func newBootstrapUserRepo(t *testing.T) interfaces.UserRepository {
 func TestUserServiceRegisterPromotesBootstrapSystemAdmin(t *testing.T) {
 	ctx := context.Background()
 
-	t.Run("promotes matching email case-insensitively when no system admin exists", func(t *testing.T) {
-		t.Setenv(BootstrapSystemAdminEmailEnv, "  Admin@Example.com ")
+	t.Run("promotes matching username case-insensitively when no system admin exists", func(t *testing.T) {
+		t.Setenv(BootstrapSystemAdminEmailEnv, "  Admin ")
 		repo := newBootstrapUserRepo(t)
 		svc := &userService{userRepo: repo, tenantService: &provisioningTenantService{}}
 
@@ -258,9 +254,9 @@ func TestUserServiceRegisterPromotesBootstrapSystemAdmin(t *testing.T) {
 		if !user.IsSystemAdmin {
 			t.Fatal("expected returned user to be promoted to system admin")
 		}
-		stored, err := repo.GetUserByEmail(ctx, "admin@example.com")
+		stored, err := repo.GetUserByUsername(ctx, "admin")
 		if err != nil {
-			t.Fatalf("GetUserByEmail: %v", err)
+			t.Fatalf("GetUserByUsername: %v", err)
 		}
 		if !stored.IsSystemAdmin {
 			t.Fatal("expected persisted user row to have is_system_admin=true")
@@ -287,16 +283,13 @@ func TestUserServiceRegisterPromotesBootstrapSystemAdmin(t *testing.T) {
 	})
 
 	t.Run("does not promote when a system admin already exists", func(t *testing.T) {
-		t.Setenv(BootstrapSystemAdminEmailEnv, "second-admin@example.com")
+		t.Setenv(BootstrapSystemAdminEmailEnv, "second")
 		repo := newBootstrapUserRepo(t)
 		if err := repo.CreateUser(ctx, &types.User{
 			ID:            "existing-admin",
 			Username:      "existing",
-			Email:         "existing@example.com",
-			PasswordHash:  "hash",
 			IsActive:      true,
-			IsSystemAdmin: true,
-		}); err != nil {
+			IsSystemAdmin: true}); err != nil {
 			t.Fatalf("seed existing admin: %v", err)
 		}
 		svc := &userService{userRepo: repo, tenantService: &provisioningTenantService{}}

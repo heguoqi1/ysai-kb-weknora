@@ -84,21 +84,24 @@ func (s *stubMemberService) RemoveMember(ctx context.Context, userID string, ten
 	return s.remove(ctx, userID, tenantID)
 }
 
-// stubMemberUserService satisfies just the two UserService methods the
-// handler reaches: GetUserByEmail (AddMember translation) and
+// stubMemberUserService satisfies just the UserService methods the
+// handler reaches: GetUserByUsername (closed AddMember leftover) and
 // GetUserByID (ListMembers hydration).
 type stubMemberUserService struct {
 	interfaces.UserService
-	getByEmail func(ctx context.Context, email string) (*types.User, error)
-	getByID    func(ctx context.Context, id string) (*types.User, error)
+	getByUsername func(ctx context.Context, username string) (*types.User, error)
+	getByID       func(ctx context.Context, id string) (*types.User, error)
 	// getByIDs lets tests override the batched lookup; when unset the
 	// stub falls back to fanning out to getByID so existing tests stay
 	// green without changes.
 	getByIDs func(ctx context.Context, ids []string) (map[string]*types.User, error)
 }
 
-func (s *stubMemberUserService) GetUserByEmail(ctx context.Context, email string) (*types.User, error) {
-	return s.getByEmail(ctx, email)
+func (s *stubMemberUserService) GetUserByUsername(ctx context.Context, username string) (*types.User, error) {
+	if s.getByUsername != nil {
+		return s.getByUsername(ctx, username)
+	}
+	return nil, nil
 }
 
 func (s *stubMemberUserService) GetUserByID(ctx context.Context, id string) (*types.User, error) {
@@ -233,7 +236,7 @@ func TestTenantMember_ListMembers_HappyPath(t *testing.T) {
 	}
 	us := &stubMemberUserService{
 		getByID: func(_ context.Context, id string) (*types.User, error) {
-			return &types.User{ID: id, Username: id, Email: id + "@x.com"}, nil
+			return &types.User{ID: id, Username: id}, nil
 		},
 	}
 	h := newTestMemberHandler(ms, us)
@@ -255,9 +258,8 @@ func TestTenantMember_ListMembers_HappyPath(t *testing.T) {
 	if resp.Data.Total != 2 || len(resp.Data.Members) != 2 {
 		t.Fatalf("expected 2 members, got total=%d len=%d", resp.Data.Total, len(resp.Data.Members))
 	}
-	// Hydration must have populated email so the UI can render avatars.
-	if resp.Data.Members[0].Email == "" {
-		t.Fatalf("expected hydrated email, got empty")
+	if resp.Data.Members[0].Username == "" {
+		t.Fatalf("expected hydrated username, got empty")
 	}
 }
 
@@ -318,8 +320,8 @@ func TestTenantMember_AddMember_HappyPath(t *testing.T) {
 		},
 	}
 	us := &stubMemberUserService{
-		getByEmail: func(_ context.Context, email string) (*types.User, error) {
-			return &types.User{ID: "u-bob", Email: email, Username: "bob"}, nil
+		getByUsername: func(_ context.Context, _ string) (*types.User, error) {
+			return &types.User{ID: "u-bob", Username: "bob"}, nil
 		},
 	}
 	h := newTestMemberHandler(ms, us)
@@ -339,7 +341,7 @@ func TestTenantMember_AddMember_UnknownEmailReturns404(t *testing.T) {
 	// ErrUserNotFound to 404 lets the UI prompt "ask them to sign up
 	// first" rather than the generic "something failed".
 	us := &stubMemberUserService{
-		getByEmail: func(_ context.Context, _ string) (*types.User, error) {
+		getByUsername: func(_ context.Context, _ string) (*types.User, error) {
 			return nil, apprepo.ErrUserNotFound
 		},
 	}
@@ -359,8 +361,8 @@ func TestTenantMember_AddMember_DuplicateMaps409(t *testing.T) {
 		},
 	}
 	us := &stubMemberUserService{
-		getByEmail: func(_ context.Context, _ string) (*types.User, error) {
-			return &types.User{ID: "u-bob", Email: "bob@x.com"}, nil
+		getByUsername: func(_ context.Context, _ string) (*types.User, error) {
+			return &types.User{ID: "u-bob"}, nil
 		},
 	}
 	h := newTestMemberHandler(ms, us)
@@ -376,7 +378,7 @@ func TestTenantMember_AddMember_InvalidRoleRejectedUpfront(t *testing.T) {
 	// Reject obviously bogus roles before paying for the user lookup.
 	called := false
 	us := &stubMemberUserService{
-		getByEmail: func(_ context.Context, _ string) (*types.User, error) {
+		getByUsername: func(_ context.Context, _ string) (*types.User, error) {
 			called = true
 			return &types.User{ID: "u-bob"}, nil
 		},
@@ -580,7 +582,7 @@ func TestTenantMember_RejectsCrossTenantURL_Add(t *testing.T) {
 		},
 	}
 	us := &stubMemberUserService{
-		getByEmail: func(_ context.Context, _ string) (*types.User, error) {
+		getByUsername: func(_ context.Context, _ string) (*types.User, error) {
 			t.Fatalf("user lookup must not run when :id is rejected upfront")
 			return nil, nil
 		},
@@ -728,7 +730,7 @@ func TestTenantMember_ListMembers_UsesBatchedUserLookup(t *testing.T) {
 			batchCalls++
 			out := map[string]*types.User{}
 			for _, id := range ids {
-				out[id] = &types.User{ID: id, Username: id, Email: id + "@x.com"}
+				out[id] = &types.User{ID: id, Username: id}
 			}
 			return out, nil
 		},
@@ -762,8 +764,8 @@ func TestTenantMember_AddMember_SyntheticCallerLeavesInvitedByNull(t *testing.T)
 		},
 	}
 	us := &stubMemberUserService{
-		getByEmail: func(_ context.Context, _ string) (*types.User, error) {
-			return &types.User{ID: "u-bob", Email: "bob@x.com"}, nil
+		getByUsername: func(_ context.Context, _ string) (*types.User, error) {
+			return &types.User{ID: "u-bob"}, nil
 		},
 	}
 	h := newTestMemberHandler(ms, us)

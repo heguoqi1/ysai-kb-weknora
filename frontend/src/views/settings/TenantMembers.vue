@@ -522,7 +522,7 @@ const invitationsPage = ref(1)
 const invitationsPageSize = ref(20)
 
 /** 历次分页载荷里见过的成员展示字段，补齐审计表里不在当前页的 user id */
-const memberDisplayByUserId = reactive<Record<string, { username?: string; email?: string }>>({})
+const memberDisplayByUserId = reactive<Record<string, { username?: string }>>({})
 
 // Pending invitations live alongside members but in a distinct section
 // at the top of the Members tab — they're "people we've asked to
@@ -741,7 +741,7 @@ function formatDate(s: string | undefined): string {
 
 function rememberMembersForAudit(rows: TenantMember[]) {
   for (const m of rows) {
-    memberDisplayByUserId[m.user_id] = { username: m.username, email: m.email }
+    memberDisplayByUserId[m.user_id] = { username: m.username }
   }
 }
 
@@ -1064,10 +1064,8 @@ function formatAuditAction(action: AuditAction): string {
 function actorDisplayName(userId: string): string {
   const cur = members.value.find((x) => x.user_id === userId)
   if (cur?.username?.trim()) return cur.username.trim()
-  if (cur?.email?.trim()) return cur.email.trim()
   const memo = memberDisplayByUserId[userId]
   if (memo?.username?.trim()) return memo.username!.trim()
-  if (memo?.email?.trim()) return memo.email!.trim()
   return userId
 }
 

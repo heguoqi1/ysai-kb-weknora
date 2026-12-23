@@ -529,9 +529,7 @@ func platformAPIKeyIdentity(key *types.TenantAPIKey) (types.Principal, *types.Us
 	return principal, &types.User{
 		ID:       userID,
 		Username: userID,
-		Email:    fmt.Sprintf("platform-api-key-%d@api-key.local", keyID),
-		IsActive: true,
-	}
+		IsActive: true}
 }
 
 func attachAPIKeyAuthContext(
@@ -565,10 +563,8 @@ func attachAPIKeyAuthContext(
 			user = &types.User{
 				ID:       fmt.Sprintf("system-%d", tenantID),
 				Username: fmt.Sprintf("system-%d", tenantID),
-				Email:    fmt.Sprintf("system-%d@api-key.local", tenantID),
 				TenantID: tenantID,
-				IsActive: true,
-			}
+				IsActive: true}
 			logger.Infof(c.Request.Context(),
 				"No user found for tenant %d via API key, using synthetic system user %s", tenantID, user.ID)
 		}

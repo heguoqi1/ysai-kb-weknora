@@ -21,7 +21,6 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
-	"golang.org/x/crypto/bcrypt"
 
 	apprepo "github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/config"
@@ -196,8 +195,8 @@ func (s *userService) Register(ctx context.Context, req *types.RegisterRequest) 
 	logger.Info(ctx, "Start user registration")
 
 	// Validate input
-	if req.Username == "" || req.Email == "" || req.Password == "" {
-		return nil, errors.New("username, email and password are required")
+	if req.Username == "" {
+		return nil, errors.New("username is required")
 	}
 
 	// The namespace WeCom login provisions its accounts in belongs to it
@@ -208,22 +207,9 @@ func (s *userService) Register(ctx context.Context, req *types.RegisterRequest) 
 		return nil, ErrWeComReservedAccount
 	}
 
-	// Check if user already exists
-	existingUser, _ := s.userRepo.GetUserByEmail(ctx, req.Email)
-	if existingUser != nil {
-		return nil, ErrUserEmailExists
-	}
-
-	existingUser, _ = s.userRepo.GetUserByUsername(ctx, req.Username)
+	existingUser, _ := s.userRepo.GetUserByUsername(ctx, req.Username)
 	if existingUser != nil {
 		return nil, ErrUserUsernameExists
-	}
-
-	// Hash password
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
-	if err != nil {
-		logger.Errorf(ctx, "Failed to hash password: %v", err)
-		return nil, errors.New("failed to process password")
 	}
 
 	provisioning := req.TenantProvisioning
@@ -235,6 +221,7 @@ func (s *userService) Register(ctx context.Context, req *types.RegisterRequest) 
 	}
 
 	var createdTenant *types.Tenant
+	var err error
 	if provisioning == types.TenantProvisioningCreatePersonal {
 		// Note: RetrieverEngines is left empty - system will use defaults
 		// from RETRIEVE_DRIVER env.
@@ -253,20 +240,17 @@ func (s *userService) Register(ctx context.Context, req *types.RegisterRequest) 
 
 	// Create user
 	user := &types.User{
-		ID:           uuid.New().String(),
-		Username:     req.Username,
-		Email:        req.Email,
-		PasswordHash: string(hashedPassword),
-		TenantID:     0,
-		IsActive:     true,
-		CreatedAt:    time.Now(),
-		UpdatedAt:    time.Now(),
-	}
+		ID:        uuid.New().String(),
+		Username:  req.Username,
+		TenantID:  0,
+		IsActive:  true,
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now()}
 	if createdTenant != nil {
 		user.TenantID = createdTenant.ID
 	}
 
-	if shouldPromoteBootstrapSystemAdmin(ctx, s.userRepo, req.Email) {
+	if shouldPromoteBootstrapSystemAdmin(ctx, s.userRepo, req.Username) {
 		user.IsSystemAdmin = true
 	}
 
@@ -298,7 +282,7 @@ func (s *userService) Register(ctx context.Context, req *types.RegisterRequest) 
 	if user.IsSystemAdmin {
 		logger.Infof(ctx,
 			"[bootstrap] promoted user %s (%s) to system admin via %s on registration",
-			user.ID, secutils.SanitizeForLog(user.Email), BootstrapSystemAdminEmailEnv,
+			user.ID, secutils.SanitizeForLog(user.Username), BootstrapSystemAdminEmailEnv,
 		)
 	}
 
@@ -338,10 +322,13 @@ func shouldPromoteBootstrapSystemAdmin(
 // Login authenticates a user and returns tokens
 func (s *userService) Login(ctx context.Context, req *types.LoginRequest) (*types.LoginResponse, error) {
 	logger.Info(ctx, "Start user login")
-	// Get user by email
-	user, err := s.userRepo.GetUserByEmail(ctx, req.Email)
+	return &types.LoginResponse{
+		Success: false,
+		Message: "password_login_disabled",
+	}, nil
+	user, err := s.userRepo.GetUserByUsername(ctx, req.Email)
 	if err != nil {
-		logger.Errorf(ctx, "Failed to get user by email: %v", err)
+		logger.Errorf(ctx, "Failed to get user by username: %v", err)
 		return &types.LoginResponse{
 			Success: false,
 			Message: "Invalid email or password",
@@ -363,17 +350,6 @@ func (s *userService) Login(ctx context.Context, req *types.LoginRequest) (*type
 			Message: "Account is disabled",
 		}, nil
 	}
-
-	// Verify password
-	err = bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password))
-	if err != nil {
-		logger.Warn(ctx, "Password verification failed")
-		return &types.LoginResponse{
-			Success: false,
-			Message: "Invalid email or password",
-		}, nil
-	}
-	logger.Info(ctx, "Password verification successful")
 
 	// Generate tokens. Resolve the target tenant once so the JWT claim
 	// and the tenant we return below agree — otherwise an honoured
@@ -633,13 +609,14 @@ func (s *userService) LoginWithOIDC(
 	if err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(userInfo.Email) == "" {
-		return nil, errors.New("OIDC provider did not return email")
+	username := s.generateOIDCUsername(ctx, userInfo)
+	if strings.TrimSpace(username) == "" {
+		return nil, errors.New("OIDC provider did not return a username")
 	}
 
-	user, err := s.userRepo.GetUserByEmail(ctx, userInfo.Email)
+	user, err := s.userRepo.GetUserByUsername(ctx, username)
 	if err != nil && !isUserLookupNotFound(err) {
-		return nil, fmt.Errorf("failed to query user by email: %w", err)
+		return nil, fmt.Errorf("failed to query user by username: %w", err)
 	}
 	isNewUser := false
 	if isUserLookupNotFound(err) || user == nil {
@@ -909,29 +886,16 @@ func (s *userService) provisionWeComUser(ctx context.Context, userid string) (*t
 }
 
 // createWeComUser provisions the local account for a first-time WeCom
-// login: an active tenantless user with a random password nobody is told.
-// Email and password hash remain placeholder columns until they are dropped.
+// login: an active tenantless user identified by username=userid.
 func (s *userService) createWeComUser(ctx context.Context, userid string) (*types.User, error) {
-	randomPassword, err := generateRandomString(32)
-	if err != nil {
-		return nil, fmt.Errorf("failed to generate password for WeCom user: %w", err)
-	}
-	passwordHash, err := bcrypt.GenerateFromPassword([]byte(randomPassword), bcrypt.DefaultCost)
-	if err != nil {
-		return nil, fmt.Errorf("failed to hash password for WeCom user: %w", err)
-	}
-
 	now := time.Now()
 	user := &types.User{
-		ID:           uuid.New().String(),
-		Username:     userid,
-		Email:        userid + "@wecom.local",
-		PasswordHash: string(passwordHash),
-		TenantID:     0,
-		IsActive:     true,
-		CreatedAt:    now,
-		UpdatedAt:    now,
-	}
+		ID:        uuid.New().String(),
+		Username:  userid,
+		TenantID:  0,
+		IsActive:  true,
+		CreatedAt: now,
+		UpdatedAt: now}
 	if err := s.userRepo.CreateUser(ctx, user); err != nil {
 		return nil, fmt.Errorf("failed to create WeCom user: %w", err)
 	}
@@ -947,11 +911,6 @@ func (s *userService) GetUserByID(ctx context.Context, id string) (*types.User, 
 // map for an empty input; missing ids are absent from the result.
 func (s *userService) GetUsersByIDs(ctx context.Context, ids []string) (map[string]*types.User, error) {
 	return s.userRepo.GetUsersByIDs(ctx, ids)
-}
-
-// GetUserByEmail gets a user by email
-func (s *userService) GetUserByEmail(ctx context.Context, email string) (*types.User, error) {
-	return s.userRepo.GetUserByEmail(ctx, email)
 }
 
 // GetUserByUsername gets a user by username
@@ -1140,45 +1099,7 @@ func (s *userService) DeleteUser(ctx context.Context, id string) error {
 // registration / admin reset allow. On success every outstanding session
 // is revoked so a stolen token cannot survive the rotation.
 func (s *userService) ChangePassword(ctx context.Context, userID, oldPassword, newPassword string) error {
-	user, err := s.userRepo.GetUserByID(ctx, userID)
-	if err != nil {
-		return err
-	}
-
-	// Verify old password before policy checks so callers with a wrong
-	// current credential get a clear failure instead of a policy error.
-	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(oldPassword)); err != nil {
-		return ErrInvalidOldPassword
-	}
-
-	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(newPassword)); err == nil {
-		return ErrSamePassword
-	}
-
-	if err := ValidatePasswordPolicy(newPassword, s.complexPasswordEnabled(ctx)); err != nil {
-		return err
-	}
-
-	// Hash new password
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
-	if err != nil {
-		return err
-	}
-
-	user.PasswordHash = string(hashedPassword)
-	user.UpdatedAt = time.Now()
-	if user.Preferences.OidcOnlyLogin != nil && *user.Preferences.OidcOnlyLogin {
-		cleared := false
-		user.Preferences.OidcOnlyLogin = &cleared
-	}
-
-	if err := s.userRepo.UpdateUser(ctx, user); err != nil {
-		return err
-	}
-
-	// Invalidate every outstanding session so a stolen token cannot
-	// survive a password rotation.
-	return s.tokenRepo.RevokeTokensByUserID(ctx, userID)
+	return errors.New("password_reset_disabled")
 }
 
 // AdminResetPassword replaces a user's password without checking the previous
@@ -1186,26 +1107,7 @@ func (s *userService) ChangePassword(ctx context.Context, userID, oldPassword, n
 // admin HTTP boundary; this service owns the security-critical persistence and
 // session invalidation so no caller can accidentally update only one of them.
 func (s *userService) AdminResetPassword(ctx context.Context, userID, newPassword string) error {
-	if err := ValidatePasswordPolicy(newPassword, s.complexPasswordEnabled(ctx)); err != nil {
-		return err
-	}
-
-	user, err := s.userRepo.GetUserByID(ctx, userID)
-	if err != nil {
-		return err
-	}
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
-	if err != nil {
-		return err
-	}
-
-	user.PasswordHash = string(hashedPassword)
-	user.UpdatedAt = time.Now()
-	if err := s.userRepo.UpdateUser(ctx, user); err != nil {
-		return err
-	}
-
-	return s.tokenRepo.RevokeTokensByUserID(ctx, userID)
+	return errors.New("password_reset_disabled")
 }
 
 // AdminCreateUser provisions a new local user on behalf of a SystemAdmin.
@@ -1220,8 +1122,8 @@ func (s *userService) AdminCreateUser(
 	req *types.AdminCreateUserRequest,
 	provisioning types.TenantProvisioningMode,
 ) (*types.User, string, error) {
-	if req == nil || strings.TrimSpace(req.Username) == "" || strings.TrimSpace(req.Email) == "" {
-		return nil, "", errors.New("username and email are required")
+	if req == nil || strings.TrimSpace(req.Username) == "" {
+		return nil, "", errors.New("username is required")
 	}
 
 	password := ""
@@ -1247,27 +1149,13 @@ func (s *userService) AdminCreateUser(
 
 	user, err := s.Register(ctx, &types.RegisterRequest{
 		Username:           strings.TrimSpace(req.Username),
-		Email:              strings.TrimSpace(req.Email),
-		Password:           password,
 		TenantProvisioning: provisioning,
 	})
 	// WARN: idempotency is sequential only. Two concurrent creates of the
 	// same identity can race past Register's check; the loser gets a 500,
 	// and a retry resolves idempotently.
 	if err != nil {
-		// Register owns duplicate detection; on a duplicate we surface
-		// the existing row so the caller can respond idempotently. The
-		// sentinel names the colliding identity, so the lookup is
-		// targeted at exactly that key.
-		switch {
-		case errors.Is(err, ErrUserEmailExists):
-			return s.adminCreateUserOnDuplicate(
-				ctx, req, err,
-				func(ctx context.Context) (*types.User, error) {
-					return s.userRepo.GetUserByEmail(ctx, strings.TrimSpace(req.Email))
-				},
-			)
-		case errors.Is(err, ErrUserUsernameExists):
+		if errors.Is(err, ErrUserUsernameExists) {
 			return s.adminCreateUserOnDuplicate(
 				ctx, req, err,
 				func(ctx context.Context) (*types.User, error) {
@@ -1305,18 +1193,12 @@ func adminCreateIdentityMatches(existing *types.User, username, email string) bo
 	if existing == nil {
 		return false
 	}
-	return existing.Username == strings.TrimSpace(username) &&
-		existing.Email == strings.TrimSpace(email)
+	return existing.Username == strings.TrimSpace(username)
 }
 
 // ValidatePassword validates user password
 func (s *userService) ValidatePassword(ctx context.Context, userID string, password string) error {
-	user, err := s.userRepo.GetUserByID(ctx, userID)
-	if err != nil {
-		return err
-	}
-
-	return bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password))
+	return errors.New("password_login_disabled")
 }
 
 // GenerateTokens generates access and refresh tokens for user. The
@@ -1522,7 +1404,7 @@ func (s *userService) generateTokensForTenant(
 	// Generate access token (expires in 24 hours)
 	accessClaims := jwt.MapClaims{
 		"user_id":   user.ID,
-		"email":     user.Email,
+		"username":  user.Username,
 		"tenant_id": activeTenantID,
 		"exp":       time.Now().Add(24 * time.Hour).Unix(),
 		"iat":       time.Now().Unix(),
@@ -1949,7 +1831,7 @@ func (s *userService) GetCurrentUser(ctx context.Context) (*types.User, error) {
 	return user, nil
 }
 
-// SearchUsers searches users by username or email
+// SearchUsers searches users by username
 func (s *userService) SearchUsers(ctx context.Context, query string, limit int) ([]*types.User, error) {
 	if query == "" {
 		return []*types.User{}, nil
@@ -2232,15 +2114,9 @@ func (s *userService) provisionOIDCUser(
 	provisioning types.TenantProvisioningMode,
 ) (*types.User, error) {
 	username := s.generateOIDCUsername(ctx, info)
-	randomPassword, err := generateRandomString(32)
-	if err != nil {
-		return nil, fmt.Errorf("failed to generate password for OIDC user: %w", err)
-	}
 
 	user, err := s.Register(ctx, &types.RegisterRequest{
 		Username:           username,
-		Email:              info.Email,
-		Password:           randomPassword,
 		TenantProvisioning: provisioning,
 	})
 	if err != nil {

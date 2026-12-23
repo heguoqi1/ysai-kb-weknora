@@ -172,7 +172,7 @@ func (h *AuthHandler) RegisterByInvite(c *gin.Context) {
 	// my existing account". Surface 409 so the SPA can prompt them to
 	// log in instead, and the invitation can be applied to their
 	// existing account via /me/invitations once we wire that path.
-	if existing, _ := h.userService.GetUserByEmail(ctx, req.Email); existing != nil {
+	if existing, _ := h.userService.GetUserByUsername(ctx, req.Username); existing != nil {
 		c.Error(apperrors.NewConflictError(
 			"this email already has an account; please log in to join the workspace"))
 		return

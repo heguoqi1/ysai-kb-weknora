@@ -642,8 +642,7 @@ func TestRegisterOperationToolsHonorsSuperuserBypass(t *testing.T) {
 				types.Principal{Type: types.PrincipalWebUser, ID: "u1"}),
 				types.Caller{TenantID: 7, UserID: "u1", Role: types.TenantRoleViewer})
 			ctx = context.WithValue(ctx, types.UserContextKey, &types.User{
-				ID: "u1", CanAccessAllTenants: tc.superuser,
-			})
+				ID: "u1", CanAccessAllTenants: tc.superuser})
 			svc := &agentService{
 				cfg: &config.Config{Tenant: &config.TenantConfig{
 					EnableRBAC: &enforce, EnableCrossTenantAccess: tc.crossTenant,

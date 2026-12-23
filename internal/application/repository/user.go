@@ -86,18 +86,6 @@ func (r *userRepository) GetUsersByIDs(ctx context.Context, ids []string) (map[s
 	return out, nil
 }
 
-// GetUserByEmail gets a user by email
-func (r *userRepository) GetUserByEmail(ctx context.Context, email string) (*types.User, error) {
-	var user types.User
-	if err := r.db.WithContext(ctx).Where("email = ?", email).First(&user).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrUserNotFound
-		}
-		return nil, err
-	}
-	return &user, nil
-}
-
 // GetUserByUsername gets a user by username
 func (r *userRepository) GetUserByUsername(ctx context.Context, username string) (*types.User, error) {
 	var user types.User
@@ -169,19 +157,17 @@ func (r *userRepository) DeleteUserRetiringSessions(ctx context.Context, id stri
 }
 
 // applyUserKeywordFilter adds a dialect-aware, LIKE-escaped substring match
-// against username or email.
+// against username.
 func applyUserKeywordFilter(db *gorm.DB, keyword string) *gorm.DB {
 	userLike := "LOWER(username) LIKE LOWER(?) ESCAPE ?"
-	mailLike := "LOWER(email) LIKE LOWER(?) ESCAPE ?"
 	if db.Name() == "postgres" {
 		userLike = "username ILIKE ? ESCAPE ?"
-		mailLike = "email ILIKE ? ESCAPE ?"
 	}
 	searchPattern := "%" + escapeLikeKeyword(keyword) + "%"
-	return db.Where("("+userLike+" OR "+mailLike+")", searchPattern, likeEscapeChar, searchPattern, likeEscapeChar)
+	return db.Where(userLike, searchPattern, likeEscapeChar)
 }
 
-// ListUsers lists users with pagination and an optional username/email filter.
+// ListUsers lists users with pagination and an optional username filter.
 // Both active and disabled users are included so administrators can locate
 // disabled accounts across pages. Ties on created_at are broken by id ASC for
 // deterministic pagination.
@@ -380,7 +366,7 @@ func (r *userRepository) RevokeSystemAdmin(ctx context.Context, userID, actorID 
 	return revoked, nil
 }
 
-// SearchUsers searches users by username or email
+// SearchUsers searches users by username
 func (r *userRepository) SearchUsers(ctx context.Context, query string, limit int) ([]*types.User, error) {
 	var users []*types.User
 	// Dialect-aware bits so the same query works on Postgres and SQLite (Lite

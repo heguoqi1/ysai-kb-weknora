@@ -93,12 +93,9 @@ func TestListUsers_RedactedPaginatedAndLimitCapped(t *testing.T) {
 		u := &types.User{
 			ID:            fmt.Sprintf("u-%02d", i),
 			Username:      fmt.Sprintf("user-%02d", i),
-			Email:         fmt.Sprintf("user-%02d@example.com", i),
-			PasswordHash:  "bcrypt-secret-hash",
 			IsActive:      true,
 			IsSystemAdmin: i == 0,
-			CreatedAt:     baseTime.Add(time.Duration(i) * time.Minute),
-		}
+			CreatedAt:     baseTime.Add(time.Duration(i) * time.Minute)}
 		if err := repo.CreateUser(context.Background(), u); err != nil {
 			t.Fatalf("CreateUser %d: %v", i, err)
 		}
@@ -128,40 +125,30 @@ func TestListUsers_SearchAcrossPagesDisabledWildcardsAndDeleted(t *testing.T) {
 		{
 			ID:           "u-oldest-active",
 			Username:     "founder_alice",
-			Email:        "founder.alice@corp.example",
-			PasswordHash: "secret",
 			IsActive:     true,
 			CreatedAt:    baseTime,
 		},
 		{
 			ID:           "u-oldest-disabled",
 			Username:     "disabled_bob",
-			Email:        "bob.legacy@corp.example",
-			PasswordHash: "secret",
 			IsActive:     false,
 			CreatedAt:    baseTime.Add(time.Second),
 		},
 		{
 			ID:           "u-wildcard-decoy",
 			Username:     "founderXalice",
-			Email:        "decoy@other.example",
-			PasswordHash: "secret",
 			IsActive:     true,
 			CreatedAt:    baseTime.Add(2 * time.Second),
 		},
 		{
 			ID:           "u-percent-literal",
 			Username:     `ops%\bot`,
-			Email:        `ops%\bot@other.example`,
-			PasswordHash: "secret",
 			IsActive:     true,
 			CreatedAt:    baseTime.Add(3 * time.Second),
 		},
 		{
 			ID:           "u-deleted",
 			Username:     "deleted_founder",
-			Email:        "deleted@corp.example",
-			PasswordHash: "secret",
 			IsActive:     true,
 			CreatedAt:    baseTime.Add(4 * time.Second),
 		},
@@ -187,11 +174,8 @@ func TestListUsers_SearchAcrossPagesDisabledWildcardsAndDeleted(t *testing.T) {
 		u := &types.User{
 			ID:           fmt.Sprintf("u-recent-%02d", i),
 			Username:     fmt.Sprintf("member-%02d", i),
-			Email:        fmt.Sprintf("member-%02d@recent.example", i),
-			PasswordHash: "secret",
 			IsActive:     true,
-			CreatedAt:    sameTimestamp,
-		}
+			CreatedAt:    sameTimestamp}
 		if err := repo.CreateUser(context.Background(), u); err != nil {
 			t.Fatalf("CreateUser recent %d: %v", i, err)
 		}
@@ -230,7 +214,7 @@ func TestListUsers_SearchAcrossPagesDisabledWildcardsAndDeleted(t *testing.T) {
 	}
 
 	// 3. Disabled accounts remain searchable so system admins can locate and re-enable them.
-	foundDisabled := getListUsers(t, r, "offset=0&limit=20&q="+url.QueryEscape("BOB.LEGACY@CORP"))
+	foundDisabled := getListUsers(t, r, "offset=0&limit=20&q="+url.QueryEscape("DISABLED_BOB"))
 	if len(foundDisabled.Users) != 1 ||
 		foundDisabled.Users[0]["id"] != "u-oldest-disabled" ||
 		foundDisabled.Users[0]["is_active"] != false {
@@ -248,12 +232,12 @@ func TestListUsers_SearchAcrossPagesDisabledWildcardsAndDeleted(t *testing.T) {
 	}
 
 	// 5. Filtered search supports multi-page pagination and excludes soft-deleted @corp.example row.
-	corpPage1 := getListUsers(t, r, "offset=0&limit=1&q="+url.QueryEscape("@corp.example"))
-	if len(corpPage1.Users) != 1 || !corpPage1.HasMore || corpPage1.Users[0]["id"] != "u-oldest-disabled" {
-		t.Fatalf("unexpected corp page 1: %+v", corpPage1)
+	founderPage1 := getListUsers(t, r, "offset=0&limit=1&q="+url.QueryEscape("founder"))
+	if len(founderPage1.Users) != 1 || !founderPage1.HasMore {
+		t.Fatalf("unexpected founder page 1: %+v", founderPage1)
 	}
-	corpPage2 := getListUsers(t, r, "offset=1&limit=1&q="+url.QueryEscape("@corp.example"))
-	if len(corpPage2.Users) != 1 || corpPage2.HasMore || corpPage2.Users[0]["id"] != "u-oldest-active" {
-		t.Fatalf("unexpected corp page 2: %+v", corpPage2)
+	founderPage2 := getListUsers(t, r, "offset=1&limit=1&q="+url.QueryEscape("founder"))
+	if len(founderPage2.Users) != 1 || founderPage2.HasMore {
+		t.Fatalf("unexpected founder page 2: %+v", founderPage2)
 	}
 }

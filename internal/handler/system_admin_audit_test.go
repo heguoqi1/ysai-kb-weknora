@@ -66,9 +66,8 @@ func TestEmitAdminAudit_PopulatesCanonicalFields(t *testing.T) {
 	svc := &capturingAuditService{}
 	h := newSystemHandlerWithAudit(svc)
 
-	target := &types.User{ID: "u-target", Username: "wizardchen2", Email: "x@y.z"}
+	target := &types.User{ID: "u-target", Username: "wizardchen2"}
 	details := map[string]any{
-		"target_email":    target.Email,
 		"target_username": target.Username,
 		"idempotent":      false,
 	}
@@ -117,9 +116,6 @@ func TestEmitAdminAudit_PopulatesCanonicalFields(t *testing.T) {
 	var roundTrip map[string]any
 	if err := json.Unmarshal([]byte(got.Details), &roundTrip); err != nil {
 		t.Fatalf("details must be valid JSON, got %q (err=%v)", string(got.Details), err)
-	}
-	if roundTrip["target_email"] != "x@y.z" {
-		t.Fatalf("details.target_email lost in marshal: %v", roundTrip["target_email"])
 	}
 	if roundTrip["target_username"] != "wizardchen2" {
 		t.Fatalf("details.target_username lost in marshal: %v", roundTrip["target_username"])

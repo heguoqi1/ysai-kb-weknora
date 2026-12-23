@@ -427,7 +427,7 @@ func (h *OrganizationHandler) ListMembers(c *gin.Context) {
 			// The roster reaches every member of every workspace; other
 			// workspaces' users' emails are not part of it.
 			if m.TenantID == tenantID {
-				resp.Email = m.RepresentativeUser.Email
+				resp.Username = m.RepresentativeUser.Username
 			}
 		}
 		response = append(response, resp)
@@ -972,7 +972,6 @@ func (h *OrganizationHandler) ListJoinRequests(c *gin.Context) {
 		}
 		if r.User != nil {
 			item.Username = r.User.Username
-			item.Email = r.User.Email
 		}
 		resp = append(resp, item)
 	}

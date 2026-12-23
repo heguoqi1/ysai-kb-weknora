@@ -19,7 +19,6 @@ function candidate(id: number, name = `workspace-${id}`): TenantInviteCandidate 
     tenant_name: name,
     representative_user_id: `user-${id}`,
     representative_username: `member-${id}`,
-    representative_email: `member-${id}@example.test`,
   }
 }
 

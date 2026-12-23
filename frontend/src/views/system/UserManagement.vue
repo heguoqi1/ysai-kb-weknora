@@ -24,7 +24,6 @@
               <span class="user-management__name">{{ row.username }}
                 <span v-if="row.id === authStore.currentUserId" class="user-management__self">{{ t('common.me') }}</span>
               </span>
-              <span class="user-management__email">{{ row.email }}</span>
             </div>
           </template>
           <template #status="{ row }">
