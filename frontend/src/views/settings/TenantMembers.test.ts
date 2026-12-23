@@ -599,6 +599,34 @@ test('输入关键词满 280ms 后请求 searchTenantDirectory', async t => {
   assert.equal(f.directorySearchRequests[0].q, '张三')
 })
 
+test('输入非空关键词后防抖期间保持搜索中，空结果只在当前搜索完成后出现', async t => {
+  const f = await membersFixture(t, 7, 'admin')
+  await resolve(f.requests[0], response([member('seed', '初始成员')]))
+  f.vm.invitePopupVisible = true
+  await flush()
+  f.vm.directoryQuery = '  张三  '
+  await flush()
+  assert.equal(f.vm.directorySearching, true)
+  assert.equal(f.vm.directoryResults.length, 0)
+  assert.equal(f.directorySearchRequests.length, 0)
+  t.mock.timers.tick(DIRECTORY_SEARCH_DEBOUNCE_MS - 1)
+  await flush()
+  assert.equal(f.vm.directorySearching, true)
+  assert.equal(f.directorySearchRequests.length, 0)
+  t.mock.timers.tick(1)
+  await flush()
+  assert.equal(f.directorySearchRequests.length, 1)
+  assert.equal(f.vm.directorySearching, true)
+  f.directorySearchRequests[0].resolve({ success: true, items: [] })
+  await flush()
+  assert.equal(f.vm.directorySearching, false)
+  assert.equal(f.vm.directoryResults.length, 0)
+  assert.equal(f.vm.directoryQuery.trim(), '张三')
+  f.vm.directoryQuery = ''
+  await flush()
+  assert.equal(f.vm.directorySearching, false)
+})
+
 test('点选未加入的人后调用 addMemberFromDirectory，参数含刚才的 q 和 userid', async t => {
   const f = await membersFixture(t, 7, 'admin')
   await resolve(f.requests[0], response([member('seed', '初始成员')]))

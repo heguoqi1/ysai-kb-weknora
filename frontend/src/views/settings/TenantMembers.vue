@@ -1324,8 +1324,13 @@ watch(directoryQuery, () => {
   directorySearchSeq += 1
   directoryResults.value = []
   directoryError.value = ''
-  directorySearching.value = false
-  if (!invitePopupVisible.value) return
+  const q = directoryQuery.value.trim()
+  // 非空关键词从输入当下起保持搜索中，避免防抖窗口里闪出空结果。
+  if (!invitePopupVisible.value || !q) {
+    directorySearching.value = false
+    return
+  }
+  directorySearching.value = true
   directorySearchDebounceTimer = window.setTimeout(() => {
     directorySearchDebounceTimer = undefined
     void runDirectorySearch()
