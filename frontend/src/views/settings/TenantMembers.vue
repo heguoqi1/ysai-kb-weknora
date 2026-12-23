@@ -642,7 +642,7 @@ const roleMatrix: Record<TenantRole, RolePerm[]> = {
     { key: 'readAll', has: true },
   ],
   admin: [
-    { key: 'manageMembers', has: false },
+    { key: 'manageMembers', has: true },
     { key: 'manageTenantConfig', has: false },
     { key: 'manageInfra', has: true },
     { key: 'createOwnKB', has: true },

@@ -224,7 +224,7 @@ export default {
       title: '角色权限说明',
       desc: '每个角色在当前空间内能做的事情。服务端强制执行，UI 控件仅作展示。',
       iconHint: '悬停查看角色权限说明',
-      manageMembers: '管理成员',
+      manageMembers: '添加成员',
       manageTenantConfig: '修改空间配置',
       manageInfra: '配置模型 / 向量库 / IM 通道',
       createOwnKB: '创建并编辑自己的知识库和智能体',

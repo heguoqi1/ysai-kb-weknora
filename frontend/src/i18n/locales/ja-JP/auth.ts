@@ -592,7 +592,7 @@ export default {
       title: 'ロール権限',
       desc: '各ロールがこのワークスペース内でできることを示します。サーバ側で強制され、UIの表示はそのルールを反映したものにすぎません。',
       iconHint: 'ホバーするとロール権限の詳細を表示します',
-      manageMembers: 'メンバーの管理',
+      manageMembers: 'メンバーを追加',
       manageTenantConfig: 'ワークスペース設定の編集',
       manageInfra: 'モデル / ベクトルストア / IMチャネルの設定',
       createOwnKB: '自分のナレッジベースとエージェントの作成・編集',

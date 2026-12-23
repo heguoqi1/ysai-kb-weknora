@@ -224,7 +224,7 @@ export default {
       title: '역할 권한',
       desc: '각 역할이 이 워크스페이스에서 할 수 있는 작업입니다. 서버에서 적용되며 UI 컨트롤은 표시만 합니다.',
       iconHint: '역할 권한 안내를 보려면 마우스를 올리세요',
-      manageMembers: '멤버 관리',
+      manageMembers: '멤버 추가',
       manageTenantConfig: '워크스페이스 설정 변경',
       manageInfra: '모델 / 벡터 저장소 / IM 채널 구성',
       createOwnKB: '내 지식 베이스 및 에이전트 생성/편집',

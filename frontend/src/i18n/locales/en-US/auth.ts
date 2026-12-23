@@ -592,7 +592,7 @@ export default {
       title: 'Role permissions',
       desc: 'What each role can do inside this workspace. Server-enforced; UI controls reflect the rules but are not the source of truth.',
       iconHint: 'Hover to view role permission details',
-      manageMembers: 'Manage members',
+      manageMembers: 'Add members',
       manageTenantConfig: 'Edit workspace settings',
       manageInfra: 'Configure models / vector stores / IM channels',
       createOwnKB: 'Create and edit own KBs and agents',

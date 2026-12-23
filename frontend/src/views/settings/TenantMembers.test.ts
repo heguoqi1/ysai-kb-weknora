@@ -541,6 +541,17 @@ test('admin 角色能看到加人按钮且不能改角色', async t => {
   assert.equal(f.vm.canManageRoles, false)
 })
 
+test('admin 角色矩阵将成员管理标为允许', async t => {
+  const f = await membersFixture(t, 7, 'admin')
+  await resolve(f.requests[0], response([member('seed', '初始成员')]))
+  const perm = (role: string) => f.vm.roleMatrix[role].find((item: { key: string }) => item.key === 'manageMembers')
+  assert.equal(perm('admin')?.has, true)
+  assert.equal(perm('owner')?.has, true)
+  assert.equal(perm('contributor')?.has, false)
+  assert.equal(perm('viewer')?.has, false)
+  assert.equal(f.vm.canManageRoles, false)
+})
+
 test('owner 仍能加人并改角色', async t => {
   const f = await ready(t)
   assert.equal(f.vm.canAddMember, true)
