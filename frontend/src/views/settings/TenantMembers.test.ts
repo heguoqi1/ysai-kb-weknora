@@ -5,7 +5,29 @@ import type { ListMembersParams, ListMembersResponse, TenantMember } from '../..
 import { fixture, flush } from '../../test-utils/vueFixture.ts'
 
 const SEARCH_DEBOUNCE_MS = 320
+const DIRECTORY_SEARCH_DEBOUNCE_MS = 280
 const GENERIC_ERROR = 'tenantMember.errors.generic'
+
+type DirectorySearchItem = {
+  userid: string
+  name: string
+  already_member: boolean
+}
+
+type DirectorySearchRequest = {
+  tenantId: number
+  q: string
+  resolve: (response: { success: boolean; items?: DirectorySearchItem[]; message?: string }) => void
+  reject: (reason: unknown) => void
+}
+
+type DirectoryAddRequest = {
+  tenantId: number
+  q: string
+  userid: string
+  resolve: (response: { success: boolean; message?: string }) => void
+  reject: (reason: unknown) => void
+}
 
 type MemberRequest = {
   tenantId: number
@@ -19,6 +41,9 @@ async function membersFixture(t: TestContext, tenantId = 7, initialRole = 'owner
   const f = fixture(t)
   const requests: MemberRequest[] = []
   const invitationRequests: number[] = []
+  const directorySearchRequests: DirectorySearchRequest[] = []
+  const directoryAddRequests: DirectoryAddRequest[] = []
+  const roleUpdates: Array<{ tenantId: number; userId: string; role: string }> = []
   const auth = reactive({
     currentTenantId: tenantId,
     currentTenantRole: initialRole,
@@ -37,6 +62,17 @@ async function membersFixture(t: TestContext, tenantId = 7, initialRole = 'owner
       listMembers: (id: number, params: ListMembersParams) => new Promise<ListMembersResponse>((resolve, reject) => {
         requests.push({ tenantId: id, params: { ...params }, resolve, reject })
       }),
+      searchTenantDirectory: (id: number, q: string) => new Promise((resolve, reject) => {
+        directorySearchRequests.push({ tenantId: id, q, resolve, reject })
+      }),
+      addMemberFromDirectory: (id: number, q: string, userid: string) => new Promise((resolve, reject) => {
+        directoryAddRequests.push({ tenantId: id, q, userid, resolve, reject })
+      }),
+      updateMemberRole: async (id: number, userId: string, role: string) => {
+        roleUpdates.push({ tenantId: id, userId, role })
+        return { success: true }
+      },
+      removeMember: async () => ({ success: true }),
     },
     '@/api/tenant/invitations': {
       listTenantInvitations: async (id: number) => {
@@ -48,7 +84,7 @@ async function membersFixture(t: TestContext, tenantId = 7, initialRole = 'owner
   })
   await flush()
   return {
-    vm, close, auth, requests, invitationRequests,
+    vm, close, auth, requests, invitationRequests, directorySearchRequests, directoryAddRequests, roleUpdates,
     async input(query: string) { vm.searchQuery = query; await flush() },
     async advance(ms = SEARCH_DEBOUNCE_MS) { t.mock.timers.tick(ms); await flush() },
     async search(query: string) {
@@ -496,4 +532,99 @@ test('空间先解析、同 tick 再水合 owner 角色时成员和邀请各加�
   assert.equal(f.requests.length, 1)
   assert.equal(f.requests[0].tenantId, 7)
   assert.deepEqual(f.invitationRequests, [7])
+})
+
+test('admin 角色能看到加人按钮且不能改角色', async t => {
+  const f = await membersFixture(t, 7, 'admin')
+  await resolve(f.requests[0], response([member('seed', '初始成员')]))
+  assert.equal(f.vm.canAddMember, true)
+  assert.equal(f.vm.canManageRoles, false)
+})
+
+test('owner 仍能加人并改角色', async t => {
+  const f = await ready(t)
+  assert.equal(f.vm.canAddMember, true)
+  assert.equal(f.vm.canManageRoles, true)
+  await f.vm.onRoleChange(f.vm.members[0], 'admin')
+  await flush()
+  assert.deepEqual(f.roleUpdates, [{ tenantId: 7, userId: 'seed', role: 'admin' }])
+})
+
+test('viewer 看不到加人按钮', async t => {
+  const f = await membersFixture(t, 7, 'viewer')
+  await resolve(f.requests[0], response([member('seed', '初始成员')]))
+  assert.equal(f.vm.canAddMember, false)
+  assert.equal(f.vm.canManageRoles, false)
+})
+
+test('contributor 看不到加人按钮', async t => {
+  const f = await membersFixture(t, 7, 'contributor')
+  await resolve(f.requests[0], response([member('seed', '初始成员')]))
+  assert.equal(f.vm.canAddMember, false)
+  assert.equal(f.vm.canManageRoles, false)
+})
+
+test('成员行主标题用 username，不再展示 email', async t => {
+  const f = await ready(t)
+  const row = member('alice', 'Alice')
+  assert.equal(f.vm.memberPrimary(row), 'Alice')
+  assert.equal(f.vm.memberSecondary(row), '')
+})
+
+test('输入关键词满 280ms 后请求 searchTenantDirectory', async t => {
+  const f = await membersFixture(t, 7, 'admin')
+  await resolve(f.requests[0], response([member('seed', '初始成员')]))
+  f.vm.invitePopupVisible = true
+  await flush()
+  f.vm.directoryQuery = '  张三  '
+  await flush()
+  t.mock.timers.tick(DIRECTORY_SEARCH_DEBOUNCE_MS - 1)
+  await flush()
+  assert.equal(f.directorySearchRequests.length, 0)
+  t.mock.timers.tick(1)
+  await flush()
+  assert.equal(f.directorySearchRequests.length, 1)
+  assert.equal(f.directorySearchRequests[0].tenantId, 7)
+  assert.equal(f.directorySearchRequests[0].q, '张三')
+})
+
+test('点选未加入的人后调用 addMemberFromDirectory，参数含刚才的 q 和 userid', async t => {
+  const f = await membersFixture(t, 7, 'admin')
+  await resolve(f.requests[0], response([member('seed', '初始成员')]))
+  f.vm.invitePopupVisible = true
+  await flush()
+  f.vm.directoryQuery = '张三'
+  await flush()
+  t.mock.timers.tick(DIRECTORY_SEARCH_DEBOUNCE_MS)
+  await flush()
+  assert.equal(f.directorySearchRequests.length, 1)
+  f.directorySearchRequests[0].resolve({
+    success: true,
+    items: [
+      { userid: 'ZhangJin', name: '张三', already_member: false },
+      { userid: 'LiSi', name: '李四', already_member: true },
+    ],
+  })
+  await flush()
+  assert.equal(f.vm.directoryResults[0].userid, 'ZhangJin')
+  assert.equal(f.vm.directoryResults[1].already_member, true)
+  await f.vm.addDirectoryMember(f.vm.directoryResults[1])
+  await flush()
+  assert.equal(f.directoryAddRequests.length, 0)
+  const adding = f.vm.addDirectoryMember(f.vm.directoryResults[0])
+  await flush()
+  assert.equal(f.directoryAddRequests.length, 1)
+  assert.deepEqual(
+    {
+      tenantId: f.directoryAddRequests[0].tenantId,
+      q: f.directoryAddRequests[0].q,
+      userid: f.directoryAddRequests[0].userid,
+    },
+    { tenantId: 7, q: '张三', userid: 'ZhangJin' },
+  )
+  f.directoryAddRequests[0].resolve({ success: true })
+  await flush()
+  assert.equal(f.requests.length, 2)
+  await resolve(f.requests[1], response([member('seed', '初始成员'), member('ZhangJin', '张三')]))
+  await adding
 })

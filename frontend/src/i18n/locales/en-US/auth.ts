@@ -580,14 +580,14 @@ export default {
   },
   tenantMember: {
     title: 'Members',
-    sectionDescription: 'Invite teammates to the workspace and manage their roles. Only Owner can add or remove members.',
+    sectionDescription: 'Search the directory and add people as viewers. Admins can add members. Only Owner can change roles or remove members.',
     learnRbacGuide: 'Learn about RBAC',
     listTitle: 'Workspace members',
     loading: 'Loading members…',
     retry: 'Retry',
-    empty: 'No members yet. Invite a teammate to get started.',
+    empty: 'No members yet. Add someone from the directory to get started.',
     emptySearch: 'No members match "{q}".',
-    searchPlaceholder: 'Search by name or email',
+    searchPlaceholder: 'Search by name',
     permissions: {
       title: 'Role permissions',
       desc: 'What each role can do inside this workspace. Server-enforced; UI controls reflect the rules but are not the source of truth.',
@@ -599,7 +599,7 @@ export default {
       readAll: 'Read workspace content'
     },
     columns: {
-      member: 'Name & email',
+      member: 'Name',
       role: 'Role',
       joinedAt: 'Joined',
       operations: 'Actions'
@@ -612,10 +612,14 @@ export default {
     },
     add: {
       button: 'Add Member',
-      dialogTitle: 'Invite Member',
+      dialogTitle: 'Add from directory',
       emailLabel: 'Email',
       emailPlaceholder: 'invitee{\'@\'}example.com',
-      roleLabel: 'Role'
+      roleLabel: 'Role',
+      searchPlaceholder: 'Search by name or userid',
+      searching: 'Searching…',
+      empty: 'No matching directory members',
+      alreadyMember: 'Already joined'
     },
     remove: {
       button: 'Remove',
@@ -640,7 +644,10 @@ export default {
       lastOwner: 'Cannot demote, remove, or leave as the last Owner. Promote another member to Owner first.',
       notFound: 'Membership not found.',
       invalidRole: 'Role must be one of owner / admin / contributor / viewer.',
-      generic: 'Something went wrong. Please try again.'
+      generic: 'Something went wrong. Please try again.',
+      directoryUnavailable: 'The directory is temporarily unavailable. Please try again later.',
+      alreadyMember: 'This user is already a member of the workspace.',
+      directoryUserNotInResult: 'This user is not in the current search results. Search again before adding.'
     },
     audit: {
       tabLabel: 'Audit log',

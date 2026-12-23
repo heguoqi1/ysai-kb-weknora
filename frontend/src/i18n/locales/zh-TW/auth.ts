@@ -120,14 +120,14 @@ export default {
   },
   tenantMember: {
     title: '成員管理',
-    sectionDescription: '邀請夥伴加入當前空間並分配角色。只有 Owner 可以新增或移除成員。',
+    sectionDescription: '從通訊錄搜尋並新增成員。管理員可以新增訪客，只有 Owner 可以調整角色或移除成員。',
     learnRbacGuide: '了解 RBAC',
     listTitle: '空間成員',
     loading: '正在載入成員…',
     retry: '重試',
-    empty: '尚未邀請任何成員。點擊右上角邀請夥伴加入。',
+    empty: '尚未新增任何成員。點擊右上角從通訊錄加人。',
     emptySearch: '沒有比對 "{q}" 的成員。',
-    searchPlaceholder: '按姓名或電子信箱搜尋',
+    searchPlaceholder: '按姓名搜尋',
     audit: {
       tabLabel: '稽核日誌',
       description: '記錄當前空間的成員變更與存取拒絕事件，按時間倒序展示。一分鐘內的重複拒絕會自動去重。',
@@ -177,7 +177,10 @@ export default {
       lastOwner: '無法降級、移除或退出最後一位 Owner，請先把其他成員提升為 Owner。',
       notFound: '未找到對應的成員。',
       invalidRole: '角色必須是 owner / admin / contributor / viewer 之一。',
-      generic: '操作失敗，請稍後重試。'
+      generic: '操作失敗，請稍後重試。',
+      directoryUnavailable: '通訊錄暫時不可用，請稍後重試。',
+      alreadyMember: '該使用者已是當前空間的成員。',
+      directoryUserNotInResult: '該使用者不在本次搜尋結果中，請重新搜尋後再新增。'
     },
     roleChange: {
       success: '角色已更新'
@@ -195,11 +198,15 @@ export default {
       success: '已移除成員'
     },
     add: {
-      button: '邀請成員',
-      dialogTitle: '邀請成員',
+      button: '新增成員',
+      dialogTitle: '從通訊錄新增',
       emailLabel: '電子信箱',
       emailPlaceholder: 'invitee{\'@\'}example.com',
-      roleLabel: '角色'
+      roleLabel: '角色',
+      searchPlaceholder: '搜尋姓名或 userid',
+      searching: '正在搜尋…',
+      empty: '沒有符合的通訊錄成員',
+      alreadyMember: '已加入'
     },
     role: {
       owner: '所有者',
@@ -208,7 +215,7 @@ export default {
       viewer: '訪客'
     },
     columns: {
-      member: '姓名與電子信箱',
+      member: '姓名',
       role: '角色',
       joinedAt: '加入時間',
       operations: '操作'

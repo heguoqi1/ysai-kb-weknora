@@ -40,7 +40,7 @@
             <template #icon><t-icon name="history" /></template>
             {{ $t('tenantMember.audit.tabLabel') }}
           </t-button>
-          <t-popup v-if="canManage" v-model="invitePopupVisible" trigger="click" placement="bottom-end"
+          <t-popup v-if="canAddMember" v-model="invitePopupVisible" trigger="click" placement="bottom-end"
             destroy-on-close overlay-class-name="wk-popover wk-popover--form member-invite-popup-overlay">
             <t-button theme="default" variant="text" size="small" class="members-list-add-btn"
               :title="$t('tenantMember.add.button')" :aria-label="$t('tenantMember.add.button')">
@@ -50,100 +50,39 @@
             <template #content>
               <div class="member-invite-popup-inner" @click.stop>
                 <div class="member-invite-popup-title">
-                  {{
-                    addDialogStep === 'form'
-                      ? $t('tenantMember.add.dialogTitle')
-                      : $t('tenantInvitation.confirmInviteTitle')
-                  }}
+                  {{ $t('tenantMember.add.dialogTitle') }}
                 </div>
-                <t-form v-if="addDialogStep === 'form'" ref="addFormRef" :data="addForm" :rules="addFormRules"
-                  :label-width="80" class="member-invite-form">
-                  <t-form-item :label="$t('tenantMember.add.emailLabel')" name="email">
-                    <t-input v-model="addForm.email" :placeholder="$t('tenantMember.add.emailPlaceholder')"
-                      clearable />
-                  </t-form-item>
-                  <t-form-item :label="$t('tenantMember.add.roleLabel')" name="role">
-                    <t-select v-model="addForm.role" :options="roleOptions" :popup-props="roleSelectPopupProps" />
-                  </t-form-item>
-                </t-form>
-                <div v-else class="invite-confirm-body">
-                  {{ $t('tenantInvitation.confirmInviteBody', {
-                    email: addConfirmEmail,
-                    role: addConfirmRoleLabel,
-                  }) }}
+                <t-input v-model="directoryQuery" class="directory-search-input"
+                  :placeholder="$t('tenantMember.add.searchPlaceholder')"
+                  :aria-label="$t('tenantMember.add.searchPlaceholder')" clearable>
+                  <template #prefix-icon><t-icon name="search" size="16px" /></template>
+                </t-input>
+                <div v-if="directorySearching" class="directory-search-status">
+                  <t-loading size="small" />
+                  <span>{{ $t('tenantMember.add.searching') }}</span>
                 </div>
+                <div v-else-if="directoryError" class="directory-search-status directory-search-status--error">
+                  {{ directoryError }}
+                </div>
+                <div v-else-if="directoryQuery.trim() && directoryResults.length === 0" class="directory-search-status">
+                  {{ $t('tenantMember.add.empty') }}
+                </div>
+                <ul v-else-if="directoryResults.length > 0" class="directory-search-results">
+                  <li v-for="item in directoryResults" :key="item.userid">
+                    <button type="button" class="directory-search-hit"
+                      :disabled="item.already_member || adding"
+                      @click="addDirectoryMember(item)">
+                      <span class="directory-search-hit__name">{{ item.name }}</span>
+                      <span class="directory-search-hit__userid">{{ item.userid }}</span>
+                      <span v-if="item.already_member" class="directory-search-hit__joined">
+                        {{ $t('tenantMember.add.alreadyMember') }}
+                      </span>
+                    </button>
+                  </li>
+                </ul>
                 <div class="invite-popup-footer">
-                  <t-button v-if="addDialogStep === 'form'" variant="outline" :disabled="adding"
-                    @click="invitePopupVisible = false">
+                  <t-button variant="outline" :disabled="adding" @click="invitePopupVisible = false">
                     {{ $t('common.cancel') }}
-                  </t-button>
-                  <t-button v-else variant="outline" :disabled="adding" @click="goBackToForm">
-                    {{ $t('common.back') }}
-                  </t-button>
-                  <t-button theme="primary" :loading="adding" @click="submitAdd">
-                    {{ dialogConfirmLabel }}
-                  </t-button>
-                </div>
-              </div>
-            </template>
-          </t-popup>
-          <!-- Share-link generator. Sits next to the invite-by-email
-               popup so the two flows live side-by-side: "I know who"
-               (email input) vs "I don't" (one link, group chat). -->
-          <t-popup v-if="canManage" v-model="shareLinkPopupVisible" trigger="click" placement="bottom-end"
-            destroy-on-close overlay-class-name="wk-popover wk-popover--form member-invite-popup-overlay">
-            <t-button theme="default" variant="text" size="small" class="members-list-add-btn"
-              :title="$t('tenantInvitation.shareLink.button')"
-              :aria-label="$t('tenantInvitation.shareLink.button')">
-              <template #icon><t-icon name="link" /></template>
-              {{ $t('tenantInvitation.shareLink.button') }}
-            </t-button>
-            <template #content>
-              <div class="member-invite-popup-inner" @click.stop>
-                <div class="member-invite-popup-title">
-                  {{
-                    shareLinkResult
-                      ? $t('tenantInvitation.shareLink.resultTitle')
-                      : $t('tenantInvitation.shareLink.dialogTitle')
-                  }}
-                </div>
-                <div v-if="!shareLinkResult" class="member-invite-form">
-                  <p class="invite-confirm-body">
-                    {{ $t('tenantInvitation.shareLink.description', { days: INVITATION_TTL_DAYS }) }}
-                  </p>
-                  <t-form :data="shareLinkForm" :label-width="80">
-                    <t-form-item :label="$t('tenantMember.add.roleLabel')" name="role">
-                      <t-select v-model="shareLinkForm.role" :options="roleOptions"
-                        :popup-props="roleSelectPopupProps" />
-                    </t-form-item>
-                  </t-form>
-                </div>
-                <div v-else class="share-link-result">
-                  <p class="invite-confirm-body">
-                    {{ $t('tenantInvitation.shareLink.resultBody') }}
-                  </p>
-                  <div class="share-link-row">
-                    <input class="share-link-row__input"
-                      :value="absoluteInviteURL(shareLinkResult.invite_url || '')"
-                      readonly @click="($event.target as HTMLInputElement).select()" />
-                    <t-button size="small" theme="primary" variant="outline"
-                      @click="copyText(absoluteInviteURL(shareLinkResult.invite_url || ''))">
-                      <template #icon><t-icon name="copy" /></template>
-                      {{ $t('tenantInvitation.copyLink') }}
-                    </t-button>
-                  </div>
-                </div>
-                <div class="invite-popup-footer">
-                  <t-button v-if="!shareLinkResult" variant="outline" :disabled="creatingShareLink"
-                    @click="shareLinkPopupVisible = false">
-                    {{ $t('common.cancel') }}
-                  </t-button>
-                  <t-button v-else variant="outline" @click="shareLinkPopupVisible = false">
-                    {{ $t('common.close') }}
-                  </t-button>
-                  <t-button v-if="!shareLinkResult" theme="primary" :loading="creatingShareLink"
-                    @click="submitShareLink">
-                    {{ $t('tenantInvitation.shareLink.generate') }}
                   </t-button>
                 </div>
               </div>
@@ -174,13 +113,6 @@
             </span>
           </template>
         </t-tab-panel>
-        <t-tab-panel v-if="canManage" value="invitations">
-          <template #label>
-            <span class="members-tab-label"><t-icon name="mail" size="16px" />
-              {{ $t('tenantInvitation.pendingSectionTitle') }}<span class="members-list-count-badge">{{ invitationsTotal }}</span>
-            </span>
-          </template>
-        </t-tab-panel>
       </t-tabs>
       <t-input v-show="activeListTab === 'members'" v-model="searchQuery" class="members-list-search"
         :placeholder="$t('tenantMember.searchPlaceholder')" :aria-label="$t('tenantMember.searchPlaceholder')" clearable>
@@ -189,7 +121,7 @@
     </div>
 
     <div class="members-tab-layout">
-      <div v-if="canManage" v-show="activeListTab === 'invitations'" class="pending-invitations-section">
+      <div v-if="false && canManage" v-show="activeListTab === 'invitations'" class="pending-invitations-section">
         <div class="pending-invitations-header">
           <span class="pending-invitations-desc">
             {{ $t('tenantInvitation.pendingSectionDesc', { days: INVITATION_TTL_DAYS }) }}
@@ -313,7 +245,6 @@
               <template #member="{ row }">
                 <div class="member-cell">
                   <span class="member-name">{{ memberPrimary(row) }}</span>
-                  <span v-if="memberSecondary(row)" class="member-email">{{ memberSecondary(row) }}</span>
                 </div>
               </template>
               <template #role="{ row }">
@@ -326,7 +257,7 @@
                        stay" ownership handoff even when another Owner
                        already exists. Remove stays gated below — leaving
                        the space is TenantInfo's leave flow. -->
-                  <t-select v-if="canManage" :model-value="row.role"
+                  <t-select v-if="canManageRoles" :model-value="row.role"
                     class="member-role-select" :borderless="true" :popup-props="roleSelectPopupProps"
                     :aria-label="`${memberPrimary(row)} · ${$t('tenantMember.columns.role')}`"
                     @change="(val: string) => onRoleChange(row, val)">
@@ -347,8 +278,8 @@
               <template #joined_at="{ row }">{{ formatDate(row.joined_at) }}</template>
               <template #actions="{ row }">
                 <t-popconfirm
-                  v-if="canManage && row.user_id !== currentUserId"
-                  :content="$t('tenantMember.remove.confirmBody', { name: row.username || row.email })"
+                  v-if="canManageRoles && row.user_id !== currentUserId"
+                  :content="$t('tenantMember.remove.confirmBody', { name: row.username })"
                   :confirm-btn="{ content: $t('tenantMember.remove.confirm'), theme: 'danger' }"
                   :cancel-btn="{ content: $t('common.cancel') }"
                   placement="left"
@@ -520,8 +451,11 @@ import {
   listMembers,
   updateMemberRole,
   removeMember,
+  searchTenantDirectory,
+  addMemberFromDirectory,
   type TenantMember,
   type TenantRole,
+  type DirectorySearchItem,
 } from '@/api/tenant/members'
 import {
   listTenantInvitations,
@@ -649,9 +583,16 @@ const currentRole = computed<TenantRole | ''>(() => (authStore.currentTenantRole
 // mirror that or the buttons would be invisible to the exact admins
 // who actually need them. Local Owners of their own tenant come in via
 // the role branch.
-const canManage = computed(
+const canAddMember = computed(
+  () =>
+    currentRole.value === 'admin' ||
+    currentRole.value === 'owner' ||
+    authStore.canAccessAllTenants === true,
+)
+const canManageRoles = computed(
   () => currentRole.value === 'owner' || authStore.canAccessAllTenants === true,
 )
+const canManage = canManageRoles
 // Admin+ (and cross-tenant superusers) can view the audit log. Mirrors
 // the server's g.Admin() guard on /tenants/:id/audit-log so we don't
 // render a tab that would just 403.
@@ -744,13 +685,10 @@ const columns = computed(() => [
 ])
 
 function memberPrimary(row: { username?: string; email?: string }) {
-  return row.username?.trim() || row.email?.trim() || '—'
+  return row.username?.trim() || '—'
 }
 
-function memberSecondary(row: { username?: string; email?: string }) {
-  const name = row.username?.trim()
-  const mail = row.email?.trim()
-  if (name && mail) return mail
+function memberSecondary(_row: { username?: string; email?: string }) {
   return ''
 }
 
@@ -915,6 +853,7 @@ watch(searchQuery, () => {
 onBeforeUnmount(() => {
   membersDisposed = true
   invalidateMembersRequest()
+  cancelDirectorySearchDebounce()
 })
 
 // ---- Pending invitations ------------------------------------------------
@@ -1301,7 +1240,106 @@ watch(
 
 onUnmounted(() => detachAuditInfiniteScroll())
 
+const directoryQuery = ref('')
+const directoryResults = ref<DirectorySearchItem[]>([])
+const directorySearchQ = ref('')
+const directorySearching = ref(false)
+const directoryError = ref('')
+const DIRECTORY_SEARCH_DEBOUNCE_MS = 280
+let directorySearchDebounceTimer: number | undefined
+let directorySearchSeq = 0
+
+function cancelDirectorySearchDebounce() {
+  window.clearTimeout(directorySearchDebounceTimer)
+  directorySearchDebounceTimer = undefined
+}
+
+async function runDirectorySearch() {
+  const tenantId = activeTenantId.value
+  const q = directoryQuery.value.trim()
+  directorySearchQ.value = q
+  directoryError.value = ''
+  if (!tenantId || !q) {
+    directoryResults.value = []
+    directorySearching.value = false
+    return
+  }
+  const seq = ++directorySearchSeq
+  directorySearching.value = true
+  try {
+    const resp = await searchTenantDirectory(tenantId, q)
+    if (seq !== directorySearchSeq || q !== directoryQuery.value.trim()) return
+    if (resp.success) {
+      directoryResults.value = resp.items ?? []
+    } else {
+      directoryResults.value = []
+      directoryError.value = resp.message || t('tenantMember.errors.generic')
+    }
+  } catch (err: any) {
+    if (seq !== directorySearchSeq) return
+    directoryResults.value = []
+    const status = err?.status
+    if (status === 503 || err?.message === 'directory_unavailable') {
+      directoryError.value = t('tenantMember.errors.directoryUnavailable')
+    } else {
+      directoryError.value = err?.message || t('tenantMember.errors.generic')
+    }
+  } finally {
+    if (seq === directorySearchSeq) directorySearching.value = false
+  }
+}
+
+async function addDirectoryMember(item: DirectorySearchItem) {
+  if (!item || item.already_member || adding.value) return
+  const q = directorySearchQ.value
+  if (!q || !item.userid) return
+  adding.value = true
+  try {
+    const resp = await addMemberFromDirectory(activeTenantId.value, q, item.userid)
+    if (resp.success) {
+      invitePopupVisible.value = false
+      await loadMembers()
+    } else {
+      MessagePlugin.error(resp.message || t('tenantMember.errors.generic'))
+    }
+  } catch (err: any) {
+    const status = err?.status
+    const message = err?.message
+    if (status === 409 || message === 'already_member') {
+      MessagePlugin.error(t('tenantMember.errors.alreadyMember'))
+    } else if (status === 400 || message === 'directory_user_not_in_result') {
+      MessagePlugin.error(t('tenantMember.errors.directoryUserNotInResult'))
+    } else if (status === 503 || message === 'directory_unavailable') {
+      MessagePlugin.error(t('tenantMember.errors.directoryUnavailable'))
+    } else {
+      MessagePlugin.error(message || t('tenantMember.errors.generic'))
+    }
+  } finally {
+    adding.value = false
+  }
+}
+
+watch(directoryQuery, () => {
+  cancelDirectorySearchDebounce()
+  directorySearchSeq += 1
+  directoryResults.value = []
+  directoryError.value = ''
+  directorySearching.value = false
+  if (!invitePopupVisible.value) return
+  directorySearchDebounceTimer = window.setTimeout(() => {
+    directorySearchDebounceTimer = undefined
+    void runDirectorySearch()
+  }, DIRECTORY_SEARCH_DEBOUNCE_MS)
+})
+
 watch(invitePopupVisible, (open) => {
+  cancelDirectorySearchDebounce()
+  directorySearchSeq += 1
+  directoryQuery.value = ''
+  directoryResults.value = []
+  directorySearchQ.value = ''
+  directoryError.value = ''
+  directorySearching.value = false
   if (!open) return
   addForm.email = ''
   addForm.role = 'contributor'
@@ -2026,6 +2064,70 @@ watch(
       margin-bottom: 4px;
     }
   }
+}
+
+.directory-search-input {
+  width: 100%;
+  margin-bottom: 10px;
+}
+
+.directory-search-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  color: var(--td-text-color-secondary);
+  font-size: var(--app-text-sm);
+}
+
+.directory-search-status--error {
+  color: var(--td-error-color);
+}
+
+.directory-search-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 240px;
+  overflow: auto;
+}
+
+.directory-search-hit {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 6px;
+  border: 0;
+  border-radius: var(--app-radius-sm);
+  background: transparent;
+  color: var(--td-text-color-primary);
+  text-align: left;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: var(--td-bg-color-container-hover);
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    color: var(--td-text-color-disabled);
+  }
+}
+
+.directory-search-hit__name {
+  font-weight: 500;
+}
+
+.directory-search-hit__userid {
+  color: var(--td-text-color-secondary);
+  font-size: var(--app-text-sm);
+}
+
+.directory-search-hit__joined {
+  margin-left: auto;
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-placeholder);
 }
 
 .invite-confirm-body {

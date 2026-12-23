@@ -580,14 +580,14 @@ export default {
   },
   tenantMember: {
     title: 'メンバー管理',
-    sectionDescription: 'ワークスペースにメンバーを招待し、ロールを管理します。メンバーの追加と削除はオーナーのみ行えます。',
+    sectionDescription: 'ディレクトリから検索してメンバーを追加します。管理者は閲覧者を追加できます。ロール変更と削除はオーナーのみ行えます。',
     learnRbacGuide: 'RBACについて',
     listTitle: 'ワークスペースメンバー',
     loading: 'メンバーを読み込み中…',
     retry: '再試行',
-    empty: 'まだメンバーがいません。まずはメンバーを招待しましょう。',
+    empty: 'まだメンバーがいません。右上からディレクトリ検索で追加してください。',
     emptySearch: '「{q}」に一致するメンバーはいません。',
-    searchPlaceholder: '名前またはメールアドレスで検索',
+    searchPlaceholder: '名前で検索',
     permissions: {
       title: 'ロール権限',
       desc: '各ロールがこのワークスペース内でできることを示します。サーバ側で強制され、UIの表示はそのルールを反映したものにすぎません。',
@@ -599,7 +599,7 @@ export default {
       readAll: 'ワークスペース内のコンテンツの閲覧'
     },
     columns: {
-      member: '名前とメールアドレス',
+      member: '名前',
       role: 'ロール',
       joinedAt: '参加日時',
       operations: '操作'
@@ -611,11 +611,15 @@ export default {
       viewer: '閲覧者'
     },
     add: {
-      button: 'メンバーを招待',
-      dialogTitle: 'メンバーを招待',
+      button: 'メンバーを追加',
+      dialogTitle: 'ディレクトリから追加',
       emailLabel: 'メールアドレス',
       emailPlaceholder: 'invitee{\'@\'}example.com',
-      roleLabel: 'ロール'
+      roleLabel: 'ロール',
+      searchPlaceholder: '名前または userid で検索',
+      searching: '検索中…',
+      empty: '一致するディレクトリメンバーはいません',
+      alreadyMember: '参加済み'
     },
     remove: {
       button: '削除',
@@ -640,7 +644,10 @@ export default {
       lastOwner: '最後のオーナーの降格・削除・退出はできません。先に他のメンバーをオーナーに昇格させてください。',
       notFound: 'メンバーシップが見つかりません。',
       invalidRole: 'ロールはowner / admin / contributor / viewerのいずれかである必要があります。',
-      generic: '問題が発生しました。もう一度お試しください。'
+      generic: '問題が発生しました。もう一度お試しください。',
+      directoryUnavailable: 'ディレクトリは一時的に利用できません。しばらくしてから再試行してください。',
+      alreadyMember: 'このユーザはすでにこのワークスペースのメンバーです。',
+      directoryUserNotInResult: 'このユーザは今回の検索結果に含まれていません。再度検索してから追加してください。'
     },
     audit: {
       tabLabel: '監査ログ',

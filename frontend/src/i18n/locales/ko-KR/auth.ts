@@ -120,14 +120,14 @@ export default {
   },
   tenantMember: {
     title: '멤버 관리',
-    sectionDescription: '워크스페이스에 동료를 초대하고 역할을 관리합니다. 소유자만 멤버를 추가하거나 제거할 수 있습니다.',
+    sectionDescription: '주소록에서 검색해 멤버를 추가합니다. 관리자는 뷰어를 추가할 수 있습니다. 역할 변경과 제거는 소유자만 할 수 있습니다.',
     learnRbacGuide: 'RBAC 알아보기',
     listTitle: '워크스페이스 멤버',
     loading: '멤버를 불러오는 중…',
     retry: '다시 시도',
-    empty: '아직 멤버가 없습니다. 동료를 초대해 시작하세요.',
+    empty: '아직 멤버가 없습니다. 오른쪽 위에서 주소록 검색으로 추가하세요.',
     emptySearch: '"{q}"와 일치하는 멤버가 없습니다.',
-    searchPlaceholder: '이름 또는 이메일로 검색',
+    searchPlaceholder: '이름으로 검색',
     audit: {
       tabLabel: '감사 로그',
       description: '이 워크스페이스의 멤버 변경 및 접근 거부 이벤트를 최신순으로 기록합니다. 1분 이내의 반복 거부는 자동으로 중복 제거됩니다.',
@@ -177,7 +177,10 @@ export default {
       lastOwner: '마지막 소유자를 강등, 제거, 또는 떠날 수 없습니다. 다른 멤버를 먼저 소유자로 승격하세요.',
       notFound: '멤버를 찾을 수 없습니다.',
       invalidRole: '역할은 owner / admin / contributor / viewer 중 하나여야 합니다.',
-      generic: '오류가 발생했습니다. 다시 시도해 주세요.'
+      generic: '오류가 발생했습니다. 다시 시도해 주세요.',
+      directoryUnavailable: '주소록을 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도하세요.',
+      alreadyMember: '해당 사용자는 이미 이 워크스페이스의 멤버입니다.',
+      directoryUserNotInResult: '해당 사용자는 이번 검색 결과에 없습니다. 다시 검색한 뒤 추가하세요.'
     },
     roleChange: {
       success: '역할이 업데이트되었습니다'
@@ -195,11 +198,15 @@ export default {
       success: '멤버를 제거했습니다'
     },
     add: {
-      button: '멤버 초대',
-      dialogTitle: '멤버 초대',
+      button: '멤버 추가',
+      dialogTitle: '주소록에서 추가',
       emailLabel: '이메일',
       emailPlaceholder: 'invitee{\'@\'}example.com',
-      roleLabel: '역할'
+      roleLabel: '역할',
+      searchPlaceholder: '이름 또는 userid로 검색',
+      searching: '검색 중…',
+      empty: '일치하는 주소록 멤버가 없습니다',
+      alreadyMember: '이미 참여함'
     },
     role: {
       owner: '소유자',
@@ -208,7 +215,7 @@ export default {
       viewer: '뷰어'
     },
     columns: {
-      member: '이름 · 이메일',
+      member: '이름',
       role: '역할',
       joinedAt: '가입일',
       operations: '작업'

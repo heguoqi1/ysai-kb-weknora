@@ -64,6 +64,18 @@ export interface SimpleResponse {
   message?: string
 }
 
+export interface DirectorySearchItem {
+  userid: string
+  name: string
+  already_member: boolean
+}
+
+export interface DirectorySearchResponse {
+  success: boolean
+  items?: DirectorySearchItem[]
+  message?: string
+}
+
 /**
  * 分页列出空间成员。
  * Backend: GET /api/v1/tenants/:id/members (Viewer+)。查询参数：`q`、`page`、`page_size`。
@@ -113,6 +125,38 @@ export async function addMember(
   body: AddMemberRequest,
 ): Promise<AddMemberResponse> {
   return (await post(`/api/v1/tenants/${tenantId}/members`, body)) as unknown as AddMemberResponse
+}
+
+/**
+ * Search the company directory for people who can be added to this tenant.
+ * Backend: GET /api/v1/tenants/:id/directory/search?q= (Admin+).
+ * Empty q returns items: []. Unavailable directory returns 503 directory_unavailable.
+ */
+export async function searchTenantDirectory(
+  tenantId: number,
+  q: string,
+): Promise<DirectorySearchResponse> {
+  const qs = new URLSearchParams()
+  qs.set('q', q)
+  return (await get(
+    `/api/v1/tenants/${tenantId}/directory/search?${qs.toString()}`,
+  )) as unknown as DirectorySearchResponse
+}
+
+/**
+ * Add a directory hit as a viewer. The same q used for search must be sent
+ * so the server can re-check that userid is in that result set.
+ * Backend: POST /api/v1/tenants/:id/members/from-directory (Admin+).
+ */
+export async function addMemberFromDirectory(
+  tenantId: number,
+  q: string,
+  userid: string,
+): Promise<SimpleResponse> {
+  return (await post(`/api/v1/tenants/${tenantId}/members/from-directory`, {
+    q,
+    userid,
+  })) as unknown as SimpleResponse
 }
 
 /**
