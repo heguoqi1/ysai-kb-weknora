@@ -30,11 +30,31 @@ import (
 	secutils "github.com/Tencent/WeKnora/internal/utils"
 )
 
-// BootstrapSystemAdminEmailEnv names the environment variable identifying the
-// initial system administrator email. When set and no system administrators
-// exist yet, a matching account is promoted at sign-up (or on startup if the
-// account was created before the variable was configured).
+// BootstrapSystemAdminUserIDEnv names the environment variable identifying the
+// initial system administrator WeCom userid. When set and no system
+// administrators exist yet, a matching account is promoted after login (or on
+// startup if the account already exists).
+const BootstrapSystemAdminUserIDEnv = "WEKNORA_BOOTSTRAP_SYSTEM_ADMIN_USERID"
+
+// BootstrapSystemAdminEmailEnv is the retired bootstrap variable. Production
+// code must not read it. Tests keep the name so they can prove it is ignored.
 const BootstrapSystemAdminEmailEnv = "WEKNORA_BOOTSTRAP_SYSTEM_ADMIN_EMAIL"
+
+func bootstrapUserIDFromEnv() string {
+	return strings.TrimSpace(os.Getenv(BootstrapSystemAdminUserIDEnv))
+}
+
+func bootstrapUsernameMatches(username, bootstrapUserID string) bool {
+	username = strings.TrimSpace(username)
+	bootstrapUserID = strings.TrimSpace(bootstrapUserID)
+	if bootstrapUserID == "" || username == "" {
+		return false
+	}
+	if strings.EqualFold(username, "admin") || strings.EqualFold(bootstrapUserID, "admin") {
+		return false
+	}
+	return username == bootstrapUserID || username == "wecom_"+bootstrapUserID
+}
 
 var (
 	jwtSecretOnce sync.Once
@@ -250,10 +270,6 @@ func (s *userService) Register(ctx context.Context, req *types.RegisterRequest) 
 		user.TenantID = createdTenant.ID
 	}
 
-	if shouldPromoteBootstrapSystemAdmin(ctx, s.userRepo, req.Username) {
-		user.IsSystemAdmin = true
-	}
-
 	err = s.userRepo.CreateUser(ctx, user)
 	if err != nil {
 		logger.Errorf(ctx, "Failed to create user: %v", err)
@@ -279,40 +295,32 @@ func (s *userService) Register(ctx context.Context, req *types.RegisterRequest) 
 		}
 	}
 
-	if user.IsSystemAdmin {
-		logger.Infof(ctx,
-			"[bootstrap] promoted user %s (%s) to system admin via %s on registration",
-			user.ID, secutils.SanitizeForLog(user.Username), BootstrapSystemAdminEmailEnv,
-		)
-	}
-
 	logger.Info(ctx, "User registered successfully")
 	return user, nil
 }
 
-// shouldPromoteBootstrapSystemAdmin reports whether a newly registering email
-// matches BootstrapSystemAdminEmailEnv while no system admins exist yet.
-// Errors fail closed and only log a warning so registration itself is never
-// blocked by a best-effort bootstrap check.
+// shouldPromoteBootstrapSystemAdmin reports whether username matches the
+// bootstrap userid while no system admins exist yet. Errors fail closed and
+// only log a warning so the caller is never blocked by a best-effort check.
 func shouldPromoteBootstrapSystemAdmin(
-	ctx context.Context, userRepo interfaces.UserRepository, email string,
+	ctx context.Context, userRepo interfaces.UserRepository, username string,
 ) bool {
-	bootstrapEmail := strings.TrimSpace(os.Getenv(BootstrapSystemAdminEmailEnv))
-	if bootstrapEmail == "" || !strings.EqualFold(strings.TrimSpace(email), bootstrapEmail) {
+	bootstrapUserID := bootstrapUserIDFromEnv()
+	if !bootstrapUsernameMatches(username, bootstrapUserID) {
 		return false
 	}
 	_, total, err := userRepo.ListSystemAdmins(ctx, 0, 1)
 	if err != nil {
 		logger.Warnf(ctx,
 			"[bootstrap] %s=%s: cannot verify existing system admins, skipping promotion: %v",
-			BootstrapSystemAdminEmailEnv, secutils.SanitizeForLog(bootstrapEmail), err,
+			BootstrapSystemAdminUserIDEnv, secutils.SanitizeForLog(bootstrapUserID), err,
 		)
 		return false
 	}
 	if total > 0 {
 		logger.Infof(ctx,
-			"[bootstrap] %s=%s: %d system admin(s) already exist; not promoting on registration",
-			BootstrapSystemAdminEmailEnv, secutils.SanitizeForLog(bootstrapEmail), total,
+			"[bootstrap] %s=%s: %d system admin(s) already exist; not promoting",
+			BootstrapSystemAdminUserIDEnv, secutils.SanitizeForLog(bootstrapUserID), total,
 		)
 		return false
 	}

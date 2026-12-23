@@ -234,96 +234,90 @@ func newBootstrapUserRepo(t *testing.T) interfaces.UserRepository {
 	return apprepo.NewUserRepository(db)
 }
 
-func TestUserServiceRegisterPromotesBootstrapSystemAdmin(t *testing.T) {
+func TestBootstrapUsernameMatchesExact(t *testing.T) {
+	if !bootstrapUsernameMatches("  LiangDi  ", "LiangDi") {
+		t.Fatal("trimmed userid should match")
+	}
+	if bootstrapUsernameMatches("alice", "Alice") {
+		t.Fatal("case fold must not match")
+	}
+	if !bootstrapUsernameMatches("wecom_LiangDi", "LiangDi") {
+		t.Fatal("legacy wecom_ username should match the same userid")
+	}
+	if bootstrapUsernameMatches("admin", "admin") {
+		t.Fatal("username admin must never be a bootstrap target")
+	}
+	if bootstrapUsernameMatches("bob", "") {
+		t.Fatal("empty bootstrap userid must not match")
+	}
+}
+
+func TestShouldPromoteBootstrapSystemAdmin(t *testing.T) {
 	ctx := context.Background()
 
-	t.Run("promotes matching username case-insensitively when no system admin exists", func(t *testing.T) {
-		t.Setenv(BootstrapSystemAdminEmailEnv, "  Admin ")
+	t.Run("promotes exact userid when no system admin exists", func(t *testing.T) {
+		t.Setenv(BootstrapSystemAdminUserIDEnv, "  LiangDi ")
+		t.Setenv(BootstrapSystemAdminEmailEnv, "")
 		repo := newBootstrapUserRepo(t)
-		svc := &userService{userRepo: repo, tenantService: &provisioningTenantService{}}
-
-		user, err := svc.Register(ctx, &types.RegisterRequest{
-			Username:           "admin",
-			Email:              "admin@example.com",
-			Password:           "password123",
-			TenantProvisioning: types.TenantProvisioningTenantless,
-		})
-		if err != nil {
-			t.Fatalf("Register failed: %v", err)
-		}
-		if !user.IsSystemAdmin {
-			t.Fatal("expected returned user to be promoted to system admin")
-		}
-		stored, err := repo.GetUserByUsername(ctx, "admin")
-		if err != nil {
-			t.Fatalf("GetUserByUsername: %v", err)
-		}
-		if !stored.IsSystemAdmin {
-			t.Fatal("expected persisted user row to have is_system_admin=true")
+		if !shouldPromoteBootstrapSystemAdmin(ctx, repo, "LiangDi") {
+			t.Fatal("exact userid should promote when no system admin exists")
 		}
 	})
 
-	t.Run("does not promote non-matching email", func(t *testing.T) {
-		t.Setenv(BootstrapSystemAdminEmailEnv, "admin@example.com")
+	t.Run("does not fold case", func(t *testing.T) {
+		t.Setenv(BootstrapSystemAdminUserIDEnv, "Alice")
 		repo := newBootstrapUserRepo(t)
-		svc := &userService{userRepo: repo, tenantService: &provisioningTenantService{}}
-
-		user, err := svc.Register(ctx, &types.RegisterRequest{
-			Username:           "alice",
-			Email:              "alice@example.com",
-			Password:           "password123",
-			TenantProvisioning: types.TenantProvisioningTenantless,
-		})
-		if err != nil {
-			t.Fatalf("Register failed: %v", err)
+		if shouldPromoteBootstrapSystemAdmin(ctx, repo, "alice") {
+			t.Fatal("alice must not match Alice")
 		}
-		if user.IsSystemAdmin {
-			t.Fatal("non-matching email should not be promoted")
+	})
+
+	t.Run("ignores old email env", func(t *testing.T) {
+		t.Setenv(BootstrapSystemAdminUserIDEnv, "")
+		t.Setenv(BootstrapSystemAdminEmailEnv, "LiangDi")
+		repo := newBootstrapUserRepo(t)
+		if shouldPromoteBootstrapSystemAdmin(ctx, repo, "LiangDi") {
+			t.Fatal("old email env must be ignored")
 		}
 	})
 
 	t.Run("does not promote when a system admin already exists", func(t *testing.T) {
-		t.Setenv(BootstrapSystemAdminEmailEnv, "second")
+		t.Setenv(BootstrapSystemAdminUserIDEnv, "LiangDi")
 		repo := newBootstrapUserRepo(t)
 		if err := repo.CreateUser(ctx, &types.User{
-			ID:            "existing-admin",
-			Username:      "existing",
-			IsActive:      true,
-			IsSystemAdmin: true}); err != nil {
+			ID: "existing-admin", Username: "admin", IsActive: true, IsSystemAdmin: true,
+		}); err != nil {
 			t.Fatalf("seed existing admin: %v", err)
 		}
-		svc := &userService{userRepo: repo, tenantService: &provisioningTenantService{}}
-
-		user, err := svc.Register(ctx, &types.RegisterRequest{
-			Username:           "second",
-			Email:              "second-admin@example.com",
-			Password:           "password123",
-			TenantProvisioning: types.TenantProvisioningTenantless,
-		})
-		if err != nil {
-			t.Fatalf("Register failed: %v", err)
-		}
-		if user.IsSystemAdmin {
-			t.Fatal("matching email must not be promoted when an admin already exists")
+		if shouldPromoteBootstrapSystemAdmin(ctx, repo, "LiangDi") {
+			t.Fatal("must not promote when a system admin already exists")
 		}
 	})
 
 	t.Run("fails closed when ListSystemAdmins returns an error", func(t *testing.T) {
-		t.Setenv(BootstrapSystemAdminEmailEnv, "admin@example.com")
+		t.Setenv(BootstrapSystemAdminUserIDEnv, "LiangDi")
 		repo := &provisioningUserRepo{listAdminErr: errors.New("db unavailable")}
-		svc := &userService{userRepo: repo, tenantService: &provisioningTenantService{}}
-
-		user, err := svc.Register(ctx, &types.RegisterRequest{
-			Username:           "admin",
-			Email:              "admin@example.com",
-			Password:           "password123",
-			TenantProvisioning: types.TenantProvisioningTenantless,
-		})
-		if err != nil {
-			t.Fatalf("Register should still succeed on best-effort bootstrap error: %v", err)
-		}
-		if user.IsSystemAdmin {
-			t.Fatal("bootstrap check error must fail closed without granting admin")
+		if shouldPromoteBootstrapSystemAdmin(ctx, repo, "LiangDi") {
+			t.Fatal("bootstrap check error must fail closed")
 		}
 	})
+}
+
+func TestUserServiceRegisterDoesNotPromoteBootstrapSystemAdmin(t *testing.T) {
+	t.Setenv(BootstrapSystemAdminUserIDEnv, "admin")
+	repo := newBootstrapUserRepo(t)
+	svc := &userService{userRepo: repo, tenantService: &provisioningTenantService{}}
+
+	user, err := svc.Register(context.Background(), &types.RegisterRequest{
+		Username:           "admin",
+		Email:              "admin@example.com",
+		Password:           "password123",
+		TenantProvisioning: types.TenantProvisioningTenantless,
+	})
+	if err != nil {
+		t.Fatalf("Register failed: %v", err)
+	}
+	if user.IsSystemAdmin {
+		t.Fatal("Register must not promote system admin")
+	}
 }

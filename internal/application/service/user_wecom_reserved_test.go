@@ -33,7 +33,7 @@ func (r *registerUserRepo) CreateUser(_ context.Context, user *types.User) error
 // membership of the configured tenant, so a registrant holding it would
 // become that tenant's admin.
 func TestRegisterRejectsWeComNamespace(t *testing.T) {
-	t.Setenv(BootstrapSystemAdminEmailEnv, "")
+	t.Setenv(BootstrapSystemAdminUserIDEnv, "")
 
 	cases := []struct {
 		name, username, email string
@@ -67,7 +67,7 @@ func TestRegisterRejectsWeComNamespace(t *testing.T) {
 // TestRegisterAllowsOrdinaryAccounts: the reservation only covers the exact
 // prefix WeCom login uses and the exact domain, not lookalikes.
 func TestRegisterAllowsOrdinaryAccounts(t *testing.T) {
-	t.Setenv(BootstrapSystemAdminEmailEnv, "")
+	t.Setenv(BootstrapSystemAdminUserIDEnv, "")
 
 	cases := []struct {
 		name, username, email string
