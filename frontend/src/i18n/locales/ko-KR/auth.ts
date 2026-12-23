@@ -710,6 +710,11 @@ export default {
       invalidState: '로그인이 만료되었습니다. QR 코드를 다시 스캔해주세요.',
       disabled: 'WeCom 로그인이 활성화되지 않았습니다'
     },
+    devLogin: {
+      useridPlaceholder: 'WeCom userid를 입력하세요',
+      submit: '개발 로그인',
+      failed: '개발 로그인에 실패했습니다'
+    },
     username: '사용자명',
     email: '이메일',
     password: '비밀번호',

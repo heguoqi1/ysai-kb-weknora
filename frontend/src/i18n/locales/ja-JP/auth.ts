@@ -50,6 +50,11 @@ export default {
       invalidState: 'ログインの有効期限が切れました。もう一度QRコードをスキャンしてください。',
       disabled: '企業微信ログインは有効になっていません'
     },
+    devLogin: {
+      useridPlaceholder: '企業微信の userid を入力',
+      submit: '開発ログイン',
+      failed: '開発ログインに失敗しました'
+    },
     username: 'ユーザ名',
     email: 'メールアドレス',
     password: 'パスワード',

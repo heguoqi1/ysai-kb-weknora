@@ -214,6 +214,15 @@
               </div>
             </div>
 
+            <form v-if="devLoginEnabled" class="dev-login" @submit.prevent="handleDevLogin">
+              <t-input v-model="devLoginUserid" :placeholder="$t('auth.devLogin.useridPlaceholder')"
+                size="large" :disabled="devLoginLoading" />
+              <t-button type="submit" theme="primary" size="large" block :loading="devLoginLoading"
+                class="submit-button">
+                {{ $t('auth.devLogin.submit') }}
+              </t-button>
+            </form>
+
             <t-form v-if="!wecomEnabled || passwordLoginEnabled" ref="formRef" :data="formData" :rules="formRules"
               @submit="handleLogin" layout="vertical" label-align="top">
               <t-form-item :label="$t('auth.email')" name="email">
@@ -377,6 +386,7 @@ import {
   getWeComConfig,
   getWeComLoginURL,
   wecomCallback,
+  devLogin,
   type InviteLookup,
   type WeComConfigResponse,
 } from '@/api/auth'
@@ -445,6 +455,9 @@ const complexPasswordEnabled = ref(false)
 // 未启用企业微信登录的部署看到的仍是原来的密码表单。
 const wecomEnabled = ref(false)
 const passwordLoginEnabled = ref(true)
+const devLoginEnabled = ref(false)
+const devLoginUserid = ref('')
+const devLoginLoading = ref(false)
 const wecomState = ref('')
 const wecomPanelError = ref('')
 const wecomPanelLoading = ref(false)
@@ -760,6 +773,8 @@ const loadWeComConfig = async (allowOAuthRedirect = true) => {
   const config = await getWeComConfig()
   passwordLoginEnabled.value = config.password_login_enabled !== false
   wecomEnabled.value = !!config.success && !!config.enabled
+  // 开发登录与扫码面板独立：企业微信未启用时仍可按 userid 登录。
+  devLoginEnabled.value = !!config.success && !!config.dev_login_enabled
   if (!wecomEnabled.value) return
   wecomConfig.value = config
 
@@ -774,6 +789,29 @@ const loadWeComConfig = async (allowOAuthRedirect = true) => {
   }
 
   await refreshWeComPanel()
+}
+
+const handleDevLogin = async () => {
+  const userid = devLoginUserid.value.trim()
+  if (!userid) {
+    MessagePlugin.error(t('auth.devLogin.failed'))
+    return
+  }
+  devLoginLoading.value = true
+  try {
+    const response = await devLogin(userid)
+    if (response.success) {
+      await persistLoginResponse(response)
+      notifyLoginSuccess(response, t, tm, formatRole, roleIcon)
+      return
+    }
+    MessagePlugin.error(response.message || t('auth.devLogin.failed'))
+  } catch (error: any) {
+    console.error('开发登录失败:', error)
+    MessagePlugin.error(t('auth.devLogin.failed'))
+  } finally {
+    devLoginLoading.value = false
+  }
 }
 
 const completeWeComLogin = async (code: string, state: string): Promise<boolean> => {
@@ -1752,6 +1790,13 @@ onMounted(async () => {
   border-radius: var(--app-radius-md);
   font-size: var(--app-text-lg);
   font-weight: 500;
+}
+
+.dev-login {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 16px 0 8px;
 }
 
 /* 企业微信扫码登录面板 */

@@ -710,6 +710,11 @@ export default {
       invalidState: '登录已过期，请重新扫码',
       disabled: '企业微信登录未启用'
     },
+    devLogin: {
+      useridPlaceholder: '输入企业微信 userid',
+      submit: '开发登录',
+      failed: '开发登录失败'
+    },
     username: '用户名',
     email: '邮箱',
     password: '密码',

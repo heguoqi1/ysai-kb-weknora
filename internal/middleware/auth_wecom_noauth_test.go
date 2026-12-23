@@ -13,9 +13,11 @@ func TestWeComRoutesArePublic(t *testing.T) {
 		{"/api/v1/auth/wecom/config", "GET", true},
 		{"/api/v1/auth/wecom/login-url", "GET", true},
 		{"/api/v1/auth/wecom/callback", "POST", true},
+		{"/api/v1/auth/dev-login", "POST", true},
 		{"/api/v1/auth/wecom/config", "POST", false},
 		{"/api/v1/auth/wecom/callback", "GET", false},
 		{"/api/v1/auth/wecom/login-url", "POST", false},
+		{"/api/v1/auth/dev-login", "GET", false},
 		{"/api/v1/auth/wecom", "GET", false},
 		{"/api/v1/auth/wecom/config/extra", "GET", false},
 	}

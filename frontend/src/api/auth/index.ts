@@ -293,6 +293,7 @@ export interface WeComConfigResponse {
   agent_id?: string
   redirect_uri?: string
   password_login_enabled?: boolean
+  dev_login_enabled?: boolean
   message?: string
 }
 
@@ -323,6 +324,18 @@ export async function getWeComLoginURL(mode: 'qr' | 'oauth'): Promise<WeComLogin
 export async function wecomCallback(code: string, state: string): Promise<LoginResponse> {
   try {
     return (await post('/api/v1/auth/wecom/callback', { code, state })) as unknown as LoginResponse
+  } catch (error: any) {
+    return { success: false, message: error.message || t('error.auth.loginFailed') }
+  }
+}
+
+/**
+ * 开发登录：用企业微信 userid 直接登录，仅在服务端开启
+ * `dev_login_enabled` 时由登录页展示。
+ */
+export async function devLogin(userid: string): Promise<LoginResponse> {
+  try {
+    return (await post('/api/v1/auth/dev-login', { userid })) as unknown as LoginResponse
   } catch (error: any) {
     return { success: false, message: error.message || t('error.auth.loginFailed') }
   }

@@ -97,10 +97,35 @@ func TestGetWeComConfigOmitsSecret(t *testing.T) {
 		"agent_id":               "1000002",
 		"redirect_uri":           "https://kb/login",
 		"password_login_enabled": false,
+		"dev_login_enabled":      false,
 	} {
 		if got := body[key]; got != want {
 			t.Errorf("body[%q] = %v, want %v", key, got, want)
 		}
+	}
+	if raw := w.Body.String(); strings.Contains(raw, "s3cret") || strings.Contains(raw, "secret") {
+		t.Errorf("response leaks the secret: %q", raw)
+	}
+}
+
+// TestGetWeComConfigDevLoginEnabled: the public config reports the local-only
+// development login switch so the login page can show the userid form.
+func TestGetWeComConfigDevLoginEnabled(t *testing.T) {
+	cfg := wecomTestConfig()
+	cfg.WeComAuth.DevLoginEnabled = true
+	h := NewAuthHandler(cfg, &stubWeComUserService{}, nil, nil, nil)
+	r := newWeComTestRouter(h)
+
+	req := httptest.NewRequest(http.MethodGet, "/auth/wecom/config", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body=%q)", w.Code, w.Body.String())
+	}
+	body := decodeWeComBody(t, w)
+	if body["dev_login_enabled"] != true {
+		t.Errorf("dev_login_enabled = %v, want true", body["dev_login_enabled"])
 	}
 	if raw := w.Body.String(); strings.Contains(raw, "s3cret") || strings.Contains(raw, "secret") {
 		t.Errorf("response leaks the secret: %q", raw)
@@ -134,6 +159,9 @@ func TestGetWeComConfigWithoutWeComSection(t *testing.T) {
 			}
 			if body["password_login_enabled"] != true {
 				t.Errorf("password_login_enabled = %v, want true", body["password_login_enabled"])
+			}
+			if body["dev_login_enabled"] != false {
+				t.Errorf("dev_login_enabled = %v, want false", body["dev_login_enabled"])
 			}
 			if body["corp_id"] != "" || body["agent_id"] != "" || body["redirect_uri"] != "" {
 				t.Errorf("expected empty corp_id/agent_id/redirect_uri, got %v", body)

@@ -97,6 +97,10 @@ var (
 	// address and grants it admin membership of the configured tenant, so
 	// a registrant holding it would become that tenant's admin.
 	ErrWeComReservedAccount = errors.New("username and email domain are reserved for WeCom login accounts")
+
+	// ErrDevLoginDisabled is returned by LoginDev when wecom_auth.dev_login_enabled
+	// is off or the WeCom section is missing.
+	ErrDevLoginDisabled = errors.New("dev login is disabled")
 )
 
 // isWeComReservedIdentity reports whether username or email falls inside the
@@ -775,6 +779,76 @@ func (s *userService) LoginWithWeCom(
 			tenant = t
 		} else {
 			logger.Warnf(ctx, "WeCom login: failed to load tenant %d for user %s: %v",
+				resolvedTenantID, user.ID, terr)
+		}
+	}
+	memberships := s.buildMembershipsForUser(ctx, user, tenant)
+
+	return &types.LoginResponse{
+		Success:      true,
+		Message:      "登录成功",
+		User:         user,
+		ActiveTenant: tenant,
+		Memberships:  memberships,
+		Token:        accessToken,
+		RefreshToken: refreshToken,
+	}, nil
+}
+
+// LoginDev completes a local login for the given userid without a WeCom
+// scan. It is gated by wecom_auth.dev_login_enabled and is independent of
+// whether WeCom scan login itself is enabled. userid "admin" may only
+// reuse an existing admin account; every other userid is provisioned the
+// same way as a WeCom scan login.
+func (s *userService) LoginDev(ctx context.Context, userid string) (*types.LoginResponse, error) {
+	cfg := s.wecomConfig()
+	if cfg == nil || !cfg.DevLoginEnabled {
+		return nil, ErrDevLoginDisabled
+	}
+	userid = strings.TrimSpace(userid)
+	if userid == "" {
+		return nil, errors.New("dev login: userid is empty")
+	}
+
+	var user *types.User
+	var err error
+	if userid == "admin" {
+		user, err = s.userRepo.GetUserByUsername(ctx, "admin")
+		if err != nil {
+			if isUserLookupNotFound(err) {
+				return nil, errors.New("dev login: admin account not found")
+			}
+			return nil, fmt.Errorf("failed to query admin user: %w", err)
+		}
+		if user == nil {
+			return nil, errors.New("dev login: admin account not found")
+		}
+	} else {
+		user, err = s.provisionWeComUser(ctx, userid)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if !user.IsActive {
+		return &types.LoginResponse{Success: false, Message: "Account is disabled"}, nil
+	}
+
+	resolvedTenantID := s.resolveLoginTenantID(ctx, user)
+	accessToken, refreshToken, err := s.generateTokensForTenant(ctx, user, resolvedTenantID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to generate local tokens: %w", err)
+	}
+
+	var tenant *types.Tenant
+	if resolvedTenantID > 0 {
+		if s.tenantService == nil {
+			logger.Warnf(ctx, "Dev login: tenant service unavailable while loading tenant %d for user %s",
+				resolvedTenantID, user.ID)
+		} else if t, terr := s.tenantService.GetTenantByID(ctx, resolvedTenantID); terr == nil {
+			tenant = t
+		} else {
+			logger.Warnf(ctx, "Dev login: failed to load tenant %d for user %s: %v",
 				resolvedTenantID, user.ID, terr)
 		}
 	}

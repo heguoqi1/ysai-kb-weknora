@@ -50,6 +50,11 @@ export default {
       invalidState: 'The sign-in has expired. Please scan the QR code again.',
       disabled: 'WeCom sign-in is not enabled'
     },
+    devLogin: {
+      useridPlaceholder: 'Enter WeCom userid',
+      submit: 'Dev login',
+      failed: 'Dev login failed'
+    },
     username: 'Username',
     email: 'Email',
     password: 'Password',

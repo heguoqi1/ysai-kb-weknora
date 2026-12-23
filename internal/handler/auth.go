@@ -319,8 +319,9 @@ func (h *AuthHandler) passwordLoginDisabled() bool {
 
 // GetWeComConfig returns the public WeCom login settings the login page
 // needs to render the scan-to-login panel: whether WeCom login is on, the
-// corp / agent ids, the redirect URI, and whether password login is still
-// available. The application secret is never part of the response.
+// corp / agent ids, the redirect URI, whether password login is still
+// available, and whether the local-only development login form is on.
+// The application secret is never part of the response.
 //
 // Route: GET /auth/wecom/config (public).
 func (h *AuthHandler) GetWeComConfig(c *gin.Context) {
@@ -335,6 +336,10 @@ func (h *AuthHandler) GetWeComConfig(c *gin.Context) {
 		agentID = cfg.AgentID
 		redirectURI = cfg.RedirectURI
 	}
+	devLoginEnabled := false
+	if cfg != nil {
+		devLoginEnabled = cfg.DevLoginEnabled
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"success":                true,
 		"enabled":                cfg.IsEnabled(),
@@ -342,6 +347,7 @@ func (h *AuthHandler) GetWeComConfig(c *gin.Context) {
 		"agent_id":               agentID,
 		"redirect_uri":           redirectURI,
 		"password_login_enabled": !cfg.PasswordLoginDisabled(),
+		"dev_login_enabled":      devLoginEnabled,
 	})
 }
 
@@ -448,6 +454,48 @@ func (h *AuthHandler) WeComCallback(c *gin.Context) {
 	}
 	if !resp.Success {
 		logger.Warnf(ctx, "WeCom login refused: %s", resp.Message)
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "message": resp.Message})
+		return
+	}
+	c.JSON(http.StatusOK, dto.NewAuthLoginResponse(resp))
+}
+
+// devLoginRequest is the body of POST /auth/dev-login.
+type devLoginRequest struct {
+	UserID string `json:"userid" binding:"required"`
+}
+
+// DevLogin logs in as the given WeCom userid without a scan. The route is
+// public so the login page can use it during development; the service
+// refuses the call unless wecom_auth.dev_login_enabled is true.
+//
+// Route: POST /auth/dev-login (public).
+func (h *AuthHandler) DevLogin(c *gin.Context) {
+	ctx := c.Request.Context()
+
+	var req devLoginRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid_request"})
+		return
+	}
+
+	resp, err := h.userService.LoginDev(ctx, req.UserID)
+	if err != nil {
+		status, code := http.StatusBadGateway, "wecom_error"
+		if stderrors.Is(err, service.ErrDevLoginDisabled) {
+			status, code = http.StatusForbidden, "dev_login_disabled"
+		}
+		logger.Errorf(ctx, "Dev login failed: %s: %v", code, err)
+		c.JSON(status, gin.H{"success": false, "message": code})
+		return
+	}
+	if resp == nil {
+		logger.Errorf(ctx, "Dev login returned no response")
+		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "wecom_error"})
+		return
+	}
+	if !resp.Success {
+		logger.Warnf(ctx, "Dev login refused: %s", resp.Message)
 		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "message": resp.Message})
 		return
 	}

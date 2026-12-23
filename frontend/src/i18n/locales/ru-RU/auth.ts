@@ -710,6 +710,11 @@ export default {
       invalidState: 'Срок действия входа истёк. Отсканируйте QR-код ещё раз.',
       disabled: 'Вход через WeCom не включён'
     },
+    devLogin: {
+      useridPlaceholder: 'Введите userid WeCom',
+      submit: 'Вход для разработки',
+      failed: 'Не удалось выполнить вход для разработки'
+    },
     username: 'Имя пользователя',
     email: 'Почта Email',
     password: 'Пароль',

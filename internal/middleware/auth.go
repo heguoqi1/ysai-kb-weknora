@@ -57,6 +57,7 @@ var noAuthAPI = map[string][]string{
 	"/api/v1/auth/wecom/config":    {"GET"},
 	"/api/v1/auth/wecom/login-url": {"GET"},
 	"/api/v1/auth/wecom/callback":  {"POST"},
+	"/api/v1/auth/dev-login":       {"POST"},
 	// MCP OAuth provider redirect: the third-party authorization server
 	// redirects the browser here without a WeKnora bearer token. The request
 	// is authenticated by the opaque, single-use `state` parameter instead.

@@ -30,6 +30,10 @@ type UserService interface {
 	// member who logged in, auto-provisions a tenantless local account whose
 	// username equals that userid on first login, and completes login.
 	LoginWithWeCom(ctx context.Context, code, state string) (*types.LoginResponse, error)
+	// LoginDev logs in as the given WeCom userid without a scan. It is only
+	// available when wecom_auth.dev_login_enabled is true. userid "admin"
+	// reuses the existing admin account and never creates one.
+	LoginDev(ctx context.Context, userid string) (*types.LoginResponse, error)
 	// GetUserByID gets a user by ID
 	GetUserByID(ctx context.Context, id string) (*types.User, error)
 	// GetUsersByIDs batch-fetches users by id, returning a map keyed by

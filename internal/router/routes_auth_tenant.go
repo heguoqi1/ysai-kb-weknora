@@ -254,6 +254,7 @@ func RegisterAuthRoutes(r *gin.RouterGroup, handler *handler.AuthHandler, g *rba
 	r.GET("/auth/wecom/config", handler.GetWeComConfig)
 	r.GET("/auth/wecom/login-url", wecomAuthRL, handler.GetWeComLoginURL)
 	r.POST("/auth/wecom/callback", wecomAuthRL, handler.WeComCallback)
+	r.POST("/auth/dev-login", handler.DevLogin)
 	r.POST("/auth/refresh", handler.RefreshToken)
 	r.GET("/auth/validate", handler.ValidateToken)
 	r.POST("/auth/logout", handler.Logout)
