@@ -250,13 +250,12 @@ func (h *TenantHandler) CreateTenant(c *gin.Context) {
 	platformCaller := hasAPIKeyScope && apiKeyScope.IsPlatform()
 	catalogManager := caller.CanAccessAllTenants || platformCaller
 
-	// Deployment-level policy: ordinary users may be restricted to joining
-	// existing workspaces by invitation. This check is authoritative; the
-	// frontend capability only improves UX and cannot bypass it. Cross-tenant
-	// superusers retain the catalog-management create path.
-	if !catalogManager &&
-		!resolveTenantSelfServiceCreationEnabled(ctx, h.config, h.systemSettingSvc) {
-		logger.Warnf(ctx, "Self-service tenant creation denied by policy for user %s", caller.ID)
+	// Ordinary users cannot create workspaces. They wait for a space admin
+	// to add them. This check is authoritative; the frontend capability
+	// only improves UX and cannot bypass it. Cross-tenant superusers and
+	// platform API keys retain the catalog-management create path.
+	if !catalogManager {
+		logger.Warnf(ctx, "Tenant creation denied for user %s", caller.ID)
 		c.Error(errors.NewTenantCreationDisabledError())
 		return
 	}

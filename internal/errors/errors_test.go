@@ -114,7 +114,7 @@ func TestConstructors(t *testing.T) {
 		{
 			"TenantCreationDisabled", NewTenantCreationDisabledError(),
 			ErrTenantCreationDisabled, http.StatusForbidden,
-			"self-service workspace creation is disabled; join a workspace by invitation", nil,
+			"tenant_create_disabled", nil,
 		},
 
 		{

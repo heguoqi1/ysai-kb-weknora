@@ -221,12 +221,12 @@ func NewTenantInactiveError() *AppError {
 	}
 }
 
-// NewTenantCreationDisabledError reports a deployment-policy denial for
-// ordinary self-service tenant creation.
+// NewTenantCreationDisabledError reports that ordinary users cannot create
+// workspaces and must wait for a space admin to add them.
 func NewTenantCreationDisabledError() *AppError {
 	return &AppError{
 		Code:     ErrTenantCreationDisabled,
-		Message:  "self-service workspace creation is disabled; join a workspace by invitation",
+		Message:  "tenant_create_disabled",
 		HTTPCode: http.StatusForbidden,
 	}
 }

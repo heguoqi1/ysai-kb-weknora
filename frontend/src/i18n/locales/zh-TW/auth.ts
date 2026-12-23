@@ -765,10 +765,10 @@ export default {
       policyLoadFailed: '暫時無法獲取空間權限，請檢查網路後重試。',
       retry: '重新載入',
       inviteOnlyTitle: '等待加入工作空間',
-      inviteOnlyDescription: '當前系統不開放個人建立空間。你可以查看並接受管理員發來的空間邀請。',
+      inviteOnlyDescription: '請把你的企業微信使用者名稱（userid）告訴空間管理員，由管理員搜尋後加入。',
       inviteOnlyNotice: '此帳戶只能透過邀請加入已有空間',
       help: '你現在可以建立空間，也可以稍後回來接受邀請。',
-      inviteOnlyHelp: '還沒有邀請？請把你的註冊電子信箱提供給空間管理員，由管理員向你傳送邀請。'
+      inviteOnlyHelp: '請把你的企業微信使用者名稱（userid）告訴空間管理員，由管理員搜尋後加入。'
     }
   },
   inviteRegister: {

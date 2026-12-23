@@ -105,10 +105,10 @@ export default {
       policyLoadFailed: 'Workspace permissions could not be loaded. Check your connection and try again.',
       retry: 'Reload',
       inviteOnlyTitle: 'Waiting for a workspace invitation',
-      inviteOnlyDescription: 'Personal workspace creation is disabled. View and accept an invitation from a workspace administrator.',
+      inviteOnlyDescription: 'Give your WeCom username (userid) to a workspace admin so they can search for you and add you.',
       inviteOnlyNotice: 'This account can only join an existing workspace by invitation',
       help: 'You can create a workspace now or return later to accept an invitation.',
-      inviteOnlyHelp: 'No invitation yet? Send your registered email address to a workspace administrator and ask them to invite you.'
+      inviteOnlyHelp: 'Give your WeCom username (userid) to a workspace admin so they can search for you and add you.'
     }
   },
   authStore: {

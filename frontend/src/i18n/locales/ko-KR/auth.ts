@@ -765,10 +765,10 @@ export default {
       policyLoadFailed: '공간 권한을 불러올 수 없습니다. 네트워크를 확인한 후 다시 시도하세요.',
       retry: '다시 불러오기',
       inviteOnlyTitle: '작업 공간 초대 대기',
-      inviteOnlyDescription: '개인 공간 만들기가 비활성화되어 있습니다. 관리자가 보낸 초대를 확인하고 수락하세요.',
+      inviteOnlyDescription: 'WeCom 사용자 이름(userid)을 공간 관리자에게 알려 주세요. 관리자가 검색한 뒤 추가합니다.',
       inviteOnlyNotice: '이 계정은 초대를 통해서만 기존 공간에 참여할 수 있습니다',
       help: '지금 작업 공간을 만들거나 나중에 돌아와 초대를 수락할 수 있습니다.',
-      inviteOnlyHelp: '초대가 없다면 등록 이메일을 공간 관리자에게 전달하고 초대를 요청하세요.'
+      inviteOnlyHelp: 'WeCom 사용자 이름(userid)을 공간 관리자에게 알려 주세요. 관리자가 검색한 뒤 추가합니다.'
     }
   },
   inviteRegister: {

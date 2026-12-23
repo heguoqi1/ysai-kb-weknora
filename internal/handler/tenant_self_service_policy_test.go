@@ -57,6 +57,10 @@ func (s *tenantPolicyUserService) BuildLoginMemberships(context.Context, *types.
 	return []types.Membership{}
 }
 
+func (s *tenantPolicyUserService) UpdateUser(context.Context, *types.User) error {
+	return nil
+}
+
 type tenantPolicyTenantService struct {
 	interfaces.TenantService
 	createCalls int
@@ -93,6 +97,37 @@ func TestCreateTenantRejectsRegularUserWhenSelfServiceDisabled(t *testing.T) {
 	}
 	if !strings.Contains(w.Body.String(), `"code":2005`) {
 		t.Fatalf("response missing typed disabled code: %s", w.Body.String())
+	}
+}
+
+func TestCreateTenantRejectsRegularUserWhenSelfServiceEnabled(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	tenants := &tenantPolicyTenantService{}
+	h := &TenantHandler{
+		service:          tenants,
+		userService:      &tenantPolicyUserService{user: &types.User{ID: "regular-user"}},
+		config:           &config.Config{Tenant: &config.TenantConfig{}},
+		systemSettingSvc: &tenantPolicySettingService{enabled: true},
+	}
+	r := gin.New()
+	r.Use(tenantPolicyErrorCapture())
+	r.POST("/tenants", h.CreateTenant)
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/tenants", bytes.NewBufferString(`{"name":"blocked"}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if tenants.createCalls != 0 {
+		t.Fatalf("CreateTenant called %d times, want 0", tenants.createCalls)
+	}
+	if !strings.Contains(w.Body.String(), `"code":2005`) {
+		t.Fatalf("response missing typed disabled code: %s", w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), "tenant_create_disabled") {
+		t.Fatalf("response missing tenant_create_disabled: %s", w.Body.String())
 	}
 }
 
@@ -146,5 +181,29 @@ func TestAuthMeProjectsTenantCreationCapability(t *testing.T) {
 	}
 	if !strings.Contains(w.Body.String(), `"can_create_tenant":false`) {
 		t.Fatalf("response missing capability: %s", w.Body.String())
+	}
+}
+
+func TestAuthMeHidesTenantCreationForRegularUserWhenSelfServiceEnabled(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	h := &AuthHandler{
+		userService: &tenantPolicyUserService{user: &types.User{
+			ID:       "tenantless-user",
+			Username: "tenantless",
+			Email:    "tenantless@example.com",
+		}},
+		configInfo:       &config.Config{Tenant: &config.TenantConfig{}},
+		systemSettingSvc: &tenantPolicySettingService{enabled: true},
+	}
+	r := gin.New()
+	r.GET("/auth/me", h.GetCurrentUser)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/auth/me", nil))
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), `"can_create_tenant":false`) {
+		t.Fatalf("ordinary user must not receive create capability: %s", w.Body.String())
 	}
 }
