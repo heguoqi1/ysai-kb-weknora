@@ -304,13 +304,13 @@ func TestShouldPromoteBootstrapSystemAdmin(t *testing.T) {
 }
 
 func TestUserServiceRegisterDoesNotPromoteBootstrapSystemAdmin(t *testing.T) {
-	t.Setenv(BootstrapSystemAdminUserIDEnv, "admin")
+	t.Setenv(BootstrapSystemAdminUserIDEnv, "HeGuoQi")
 	repo := newBootstrapUserRepo(t)
 	svc := &userService{userRepo: repo, tenantService: &provisioningTenantService{}}
 
 	user, err := svc.Register(context.Background(), &types.RegisterRequest{
-		Username:           "admin",
-		Email:              "admin@example.com",
+		Username:           "HeGuoQi",
+		Email:              "heguoqi@example.com",
 		Password:           "password123",
 		TenantProvisioning: types.TenantProvisioningTenantless,
 	})
@@ -319,5 +319,16 @@ func TestUserServiceRegisterDoesNotPromoteBootstrapSystemAdmin(t *testing.T) {
 	}
 	if user.IsSystemAdmin {
 		t.Fatal("Register must not promote system admin")
+	}
+
+	persisted, err := repo.GetUserByUsername(context.Background(), "HeGuoQi")
+	if err != nil {
+		t.Fatalf("load persisted user: %v", err)
+	}
+	if persisted == nil {
+		t.Fatal("registered user was not persisted")
+	}
+	if persisted.IsSystemAdmin {
+		t.Fatal("persisted user must not be a system admin")
 	}
 }
