@@ -19,12 +19,15 @@ import (
 // username lookups from a preset row (or a "not found" error).
 type wecomLoginUserRepo struct {
 	interfaces.UserRepository
-	existing     *types.User
-	getErr       error
-	created      *types.User
-	createErr    error
-	createWinner *types.User
-	updates      int
+	existing         *types.User
+	getErr           error
+	created          *types.User
+	createErr        error
+	createWinner     *types.User
+	updates          int
+	updateErr        error
+	systemAdminCount int64
+	listAdminErr     error
 }
 
 func (r *wecomLoginUserRepo) GetUserByUsername(_ context.Context, username string) (*types.User, error) {
@@ -50,10 +53,25 @@ func (r *wecomLoginUserRepo) CreateUser(_ context.Context, user *types.User) err
 	return nil
 }
 
+func (r *wecomLoginUserRepo) ListSystemAdmins(context.Context, int, int) ([]*types.User, int64, error) {
+	if r.listAdminErr != nil {
+		return nil, 0, r.listAdminErr
+	}
+	return nil, r.systemAdminCount, nil
+}
+
 func (r *wecomLoginUserRepo) UpdateUser(_ context.Context, user *types.User) error {
 	r.updates++
+	if r.updateErr != nil {
+		return r.updateErr
+	}
 	if r.existing != nil && user != nil {
 		r.existing.Username = user.Username
+		r.existing.IsSystemAdmin = user.IsSystemAdmin
+	}
+	if r.created != nil && user != nil && r.created.ID == user.ID {
+		r.created.IsSystemAdmin = user.IsSystemAdmin
+		r.created.Username = user.Username
 	}
 	return nil
 }
@@ -536,5 +554,96 @@ func TestGetWeComLoginURL(t *testing.T) {
 		if strings.Contains(resp.LoginURL, wecomLoginTestSecret) {
 			t.Fatalf("login url leaks the corp secret: %q", resp.LoginURL)
 		}
+	}
+}
+
+func TestLoginWithWeComPromotesBootstrapSystemAdmin(t *testing.T) {
+	t.Setenv(BootstrapSystemAdminUserIDEnv, "Alice")
+	ctx := context.Background()
+	srv := newWeComLoginTestServer(t, "Alice")
+	repo := &wecomLoginUserRepo{getErr: apprepo.ErrUserNotFound}
+	members := &wecomLoginMemberService{}
+	svc, _ := newWeComLoginService(newWeComLoginConfig(srv.URL), repo, &wecomLoginTenantService{}, members)
+
+	resp, err := svc.LoginWithWeCom(ctx, "code-1", issueWeComState(t, svc, "qr"))
+	if err != nil {
+		t.Fatalf("LoginWithWeCom: %v", err)
+	}
+	if repo.created == nil || !repo.created.IsSystemAdmin {
+		t.Fatalf("created user = %+v, want system admin", repo.created)
+	}
+	if repo.created.TenantID != 0 {
+		t.Fatalf("promoted user tenant=%d, want 0", repo.created.TenantID)
+	}
+	if len(members.addCalls) != 0 {
+		t.Fatalf("bootstrap must not add tenant membership: %+v", members.addCalls)
+	}
+	if !resp.Success || resp.User == nil || !resp.User.IsSystemAdmin || resp.ActiveTenant != nil {
+		t.Fatalf("login response = %+v, want tenantless system admin", resp)
+	}
+}
+
+func TestLoginWithWeComDoesNotPromoteWhenCaseDiffers(t *testing.T) {
+	t.Setenv(BootstrapSystemAdminUserIDEnv, "Alice")
+	ctx := context.Background()
+	srv := newWeComLoginTestServer(t, "alice")
+	repo := &wecomLoginUserRepo{getErr: apprepo.ErrUserNotFound}
+	svc, _ := newWeComLoginService(newWeComLoginConfig(srv.URL), repo, &wecomLoginTenantService{}, &wecomLoginMemberService{})
+
+	if _, err := svc.LoginWithWeCom(ctx, "code-1", issueWeComState(t, svc, "qr")); err != nil {
+		t.Fatalf("LoginWithWeCom: %v", err)
+	}
+	if repo.created == nil || repo.created.IsSystemAdmin {
+		t.Fatalf("created user = %+v, want not system admin", repo.created)
+	}
+}
+
+func TestLoginWithWeComDoesNotPromoteWhenAdminExists(t *testing.T) {
+	t.Setenv(BootstrapSystemAdminUserIDEnv, "Alice")
+	ctx := context.Background()
+	srv := newWeComLoginTestServer(t, "Alice")
+	repo := &wecomLoginUserRepo{getErr: apprepo.ErrUserNotFound, systemAdminCount: 1}
+	svc, _ := newWeComLoginService(newWeComLoginConfig(srv.URL), repo, &wecomLoginTenantService{}, &wecomLoginMemberService{})
+
+	if _, err := svc.LoginWithWeCom(ctx, "code-1", issueWeComState(t, svc, "qr")); err != nil {
+		t.Fatalf("LoginWithWeCom: %v", err)
+	}
+	if repo.created == nil || repo.created.IsSystemAdmin {
+		t.Fatalf("created user = %+v, want not system admin", repo.created)
+	}
+}
+
+func TestLoginWithWeComIgnoresOldBootstrapEmailEnv(t *testing.T) {
+	t.Setenv(BootstrapSystemAdminUserIDEnv, "")
+	t.Setenv(BootstrapSystemAdminEmailEnv, "Alice")
+	ctx := context.Background()
+	srv := newWeComLoginTestServer(t, "Alice")
+	repo := &wecomLoginUserRepo{getErr: apprepo.ErrUserNotFound}
+	svc, _ := newWeComLoginService(newWeComLoginConfig(srv.URL), repo, &wecomLoginTenantService{}, &wecomLoginMemberService{})
+
+	if _, err := svc.LoginWithWeCom(ctx, "code-1", issueWeComState(t, svc, "qr")); err != nil {
+		t.Fatalf("LoginWithWeCom: %v", err)
+	}
+	if repo.created == nil || repo.created.IsSystemAdmin {
+		t.Fatalf("created user = %+v, want not system admin", repo.created)
+	}
+}
+
+func TestLoginWithWeComPromotionFailureStillLogsIn(t *testing.T) {
+	t.Setenv(BootstrapSystemAdminUserIDEnv, "Alice")
+	ctx := context.Background()
+	srv := newWeComLoginTestServer(t, "Alice")
+	repo := &wecomLoginUserRepo{getErr: apprepo.ErrUserNotFound, updateErr: errors.New("db unavailable")}
+	svc, tokens := newWeComLoginService(newWeComLoginConfig(srv.URL), repo, &wecomLoginTenantService{}, &wecomLoginMemberService{})
+
+	resp, err := svc.LoginWithWeCom(ctx, "code-1", issueWeComState(t, svc, "qr"))
+	if err != nil {
+		t.Fatalf("LoginWithWeCom: %v", err)
+	}
+	if !resp.Success || resp.Token == "" || tokens.createCalls != 2 {
+		t.Fatalf("login response = %+v, want success after promotion write failure", resp)
+	}
+	if resp.User != nil && resp.User.IsSystemAdmin {
+		t.Fatal("failed promotion must not leave IsSystemAdmin true in the login response")
 	}
 }

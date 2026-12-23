@@ -152,3 +152,44 @@ func TestLoginDevRejectsDisabledAccount(t *testing.T) {
 			resp.Token, resp.RefreshToken, tokens.createCalls)
 	}
 }
+
+func TestLoginDevPromotesBootstrapSystemAdmin(t *testing.T) {
+	t.Setenv(BootstrapSystemAdminUserIDEnv, "bob")
+	ctx := context.Background()
+	repo := &wecomLoginUserRepo{getErr: apprepo.ErrUserNotFound}
+	members := &wecomLoginMemberService{}
+	svc, _ := newWeComLoginService(newDevLoginConfig(true), repo, &wecomLoginTenantService{}, members)
+
+	resp, err := svc.LoginDev(ctx, "bob")
+	if err != nil {
+		t.Fatalf("LoginDev: %v", err)
+	}
+	if repo.created == nil || !repo.created.IsSystemAdmin || repo.created.TenantID != 0 {
+		t.Fatalf("created user = %+v, want tenantless system admin", repo.created)
+	}
+	if len(members.addCalls) != 0 {
+		t.Fatalf("bootstrap must not add tenant membership: %+v", members.addCalls)
+	}
+	if !resp.Success || resp.User == nil || !resp.User.IsSystemAdmin {
+		t.Fatalf("login response = %+v, want system admin", resp)
+	}
+}
+
+func TestLoginDevAdminIsNotBootstrapTarget(t *testing.T) {
+	t.Setenv(BootstrapSystemAdminUserIDEnv, "admin")
+	ctx := context.Background()
+	repo := &wecomLoginUserRepo{existing: &types.User{
+		ID: "u-admin", Username: "admin", TenantID: 1, IsActive: true}}
+	svc, _ := newWeComLoginService(newDevLoginConfig(true), repo, &wecomLoginTenantService{}, &wecomLoginMemberService{})
+
+	resp, err := svc.LoginDev(ctx, "admin")
+	if err != nil {
+		t.Fatalf("LoginDev(admin): %v", err)
+	}
+	if repo.existing.IsSystemAdmin {
+		t.Fatal("dev login admin must not be promoted by bootstrap userid")
+	}
+	if !resp.Success || resp.User == nil || resp.User.IsSystemAdmin {
+		t.Fatalf("login response = %+v, want non-admin admin account", resp)
+	}
+}

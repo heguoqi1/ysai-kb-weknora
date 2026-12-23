@@ -327,6 +327,28 @@ func shouldPromoteBootstrapSystemAdmin(
 	return true
 }
 
+func (s *userService) promoteBootstrapSystemAdminAfterLogin(ctx context.Context, user *types.User) {
+	if user == nil || user.IsSystemAdmin {
+		return
+	}
+	if !shouldPromoteBootstrapSystemAdmin(ctx, s.userRepo, user.Username) {
+		return
+	}
+	user.IsSystemAdmin = true
+	if err := s.userRepo.UpdateUser(ctx, user); err != nil {
+		user.IsSystemAdmin = false
+		logger.Warnf(ctx,
+			"[bootstrap] %s=%s: failed to promote user %s after login: %v",
+			BootstrapSystemAdminUserIDEnv, secutils.SanitizeForLog(user.Username), user.ID, err,
+		)
+		return
+	}
+	logger.Infof(ctx,
+		"[bootstrap] promoted user %s (%s) to system admin via %s after login",
+		user.ID, secutils.SanitizeForLog(user.Username), BootstrapSystemAdminUserIDEnv,
+	)
+}
+
 // Login authenticates a user and returns tokens
 func (s *userService) Login(ctx context.Context, req *types.LoginRequest) (*types.LoginResponse, error) {
 	logger.Info(ctx, "Start user login")
@@ -752,6 +774,8 @@ func (s *userService) LoginWithWeCom(
 		return &types.LoginResponse{Success: false, Message: "Account is disabled"}, nil
 	}
 
+	s.promoteBootstrapSystemAdminAfterLogin(ctx, user)
+
 	// Resolve target tenant once so the JWT claim and the tenant we return
 	// below stay in sync; see Login for the rationale.
 	resolvedTenantID := s.resolveLoginTenantID(ctx, user)
@@ -822,6 +846,10 @@ func (s *userService) LoginDev(ctx context.Context, userid string) (*types.Login
 
 	if !user.IsActive {
 		return &types.LoginResponse{Success: false, Message: "Account is disabled"}, nil
+	}
+
+	if userid != "admin" {
+		s.promoteBootstrapSystemAdminAfterLogin(ctx, user)
 	}
 
 	resolvedTenantID := s.resolveLoginTenantID(ctx, user)
