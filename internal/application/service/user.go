@@ -729,6 +729,11 @@ func (s *userService) LoginWithWeCom(
 	if err != nil {
 		return nil, err
 	}
+	// The development owner stays reachable only through dev login until
+	// the tenant owner is rebound to a real WeCom userid.
+	if strings.EqualFold(strings.TrimSpace(userid), "admin") {
+		return nil, ErrWeComAccountConflict
+	}
 
 	user, err := s.provisionWeComUser(ctx, userid)
 	if err != nil {
@@ -897,6 +902,17 @@ func (s *userService) createWeComUser(ctx context.Context, userid string) (*type
 		CreatedAt: now,
 		UpdatedAt: now}
 	if err := s.userRepo.CreateUser(ctx, user); err != nil {
+		if !isDuplicateMembership(err) {
+			return nil, fmt.Errorf("failed to create WeCom user: %w", err)
+		}
+		existing, lookupErr := s.userRepo.GetUserByUsername(ctx, userid)
+		if lookupErr == nil && existing != nil {
+			return existing, nil
+		}
+		legacy, legacyErr := s.userRepo.GetUserByUsername(ctx, "wecom_"+userid)
+		if legacyErr == nil && legacy != nil {
+			return legacy, nil
+		}
 		return nil, fmt.Errorf("failed to create WeCom user: %w", err)
 	}
 	return user, nil

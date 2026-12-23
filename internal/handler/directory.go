@@ -180,11 +180,8 @@ func (h *DirectoryHandler) AddMemberFromDirectory(c *gin.Context) {
 }
 
 func (h *DirectoryHandler) isActiveMemberByUsername(ctx context.Context, userid string, tenantID uint64) (bool, error) {
-	user, err := h.userService.GetUserByUsername(ctx, userid)
+	user, err := h.lookupDirectoryUser(ctx, userid)
 	if err != nil {
-		if errors.Is(err, apprepo.ErrUserNotFound) || errors.Is(err, service.ErrUserNotFound) {
-			return false, nil
-		}
 		return false, err
 	}
 	if user == nil {
@@ -195,4 +192,24 @@ func (h *DirectoryHandler) isActiveMemberByUsername(ctx context.Context, userid 
 		return false, err
 	}
 	return membership != nil, nil
+}
+
+// lookupDirectoryUser finds the local account for a directory userid.
+// Search must not rename legacy wecom_<userid> rows; login and add do that.
+func (h *DirectoryHandler) lookupDirectoryUser(ctx context.Context, userid string) (*types.User, error) {
+	user, err := h.userService.GetUserByUsername(ctx, userid)
+	if err == nil && user != nil {
+		return user, nil
+	}
+	if err != nil && !errors.Is(err, apprepo.ErrUserNotFound) && !errors.Is(err, service.ErrUserNotFound) {
+		return nil, err
+	}
+	legacy, legacyErr := h.userService.GetUserByUsername(ctx, "wecom_"+userid)
+	if legacyErr != nil {
+		if errors.Is(legacyErr, apprepo.ErrUserNotFound) || errors.Is(legacyErr, service.ErrUserNotFound) {
+			return nil, nil
+		}
+		return nil, legacyErr
+	}
+	return legacy, nil
 }

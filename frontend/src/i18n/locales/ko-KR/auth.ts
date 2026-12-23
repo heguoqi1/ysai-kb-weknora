@@ -233,7 +233,7 @@ export default {
   },
   userProfile: {
     title: '사용자 정보',
-    description: '계정 기본 정보(사용자 ID, 사용자 이름, 이메일, 가입 시각)를 확인하고 비밀번호를 변경할 수 있습니다.',
+    description: '계정 기본 정보(사용자 ID, 사용자 이름, 가입 시각)를 확인합니다.',
     changePassword: {
       label: '비밀번호 변경',
       description: '현재 비밀번호를 확인한 뒤 새 비밀번호를 설정합니다. 성공 시 모든 세션이 만료되어 다시 로그인해야 합니다.',
@@ -707,7 +707,7 @@ export default {
     orContinueWith: '또는 다음 방법으로 계속',
     oidcLoginFailed: 'OIDC 로그인 실패',
     wecom: {
-      hint: 'WeCom으로 QR 코드를 스캔하세요. 관리자 계정만 로그인할 수 있습니다.',
+      hint: 'WeCom으로 QR 코드를 스캔해 로그인하거나 등록하세요. 공간 참여는 관리자가 추가해야 합니다.',
       loading: '로그인 구성 요소를 불러오는 중…',
       completing: '로그인을 완료하는 중…',
       panelFailed: '로그인 구성 요소를 불러오지 못했습니다. 페이지를 새로고침한 후 다시 시도해주세요.',

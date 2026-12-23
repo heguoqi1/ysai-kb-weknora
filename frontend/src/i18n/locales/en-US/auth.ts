@@ -40,7 +40,7 @@ export default {
     orContinueWith: 'Or continue with',
     oidcLoginFailed: 'OIDC login failed',
     wecom: {
-      hint: 'Scan the QR code with WeCom. Only administrator accounts can sign in.',
+      hint: 'Scan the QR code with WeCom to sign in or register. An administrator must add you to a workspace.',
       loading: 'Loading the login panel…',
       completing: 'Completing sign-in…',
       panelFailed: 'Failed to load the login panel. Please refresh the page and try again.',
@@ -558,7 +558,7 @@ export default {
   },
   userProfile: {
     title: 'User Profile',
-    description: 'View your account info (user ID, username, email, registration time) and change your password.',
+    description: 'View your account info (user ID, username, registration time).',
     changePassword: {
       label: 'Change password',
       description: 'Verify your current password, then set a new one. All signed-in sessions will be revoked and you will need to sign in again.',

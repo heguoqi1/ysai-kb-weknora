@@ -248,6 +248,55 @@ func TestSearchTenantDirectoryMarksAlreadyMember(t *testing.T) {
 	}
 }
 
+func TestSearchTenantDirectoryMarksLegacyWeComMember(t *testing.T) {
+	dir := &stubDirectoryClient{
+		search: func(_ context.Context, query string, limit int) ([]service.DirectoryMember, error) {
+			if query != "bob" || limit != 20 {
+				t.Fatalf("Search(%q, %d), want (bob, 20)", query, limit)
+			}
+			return []service.DirectoryMember{{UserID: "bob", Name: "Bob"}}, nil
+		},
+	}
+	users := &stubDirectoryUserService{
+		getByUsername: func(_ context.Context, username string) (*types.User, error) {
+			if username == "wecom_bob" {
+				return &types.User{ID: "u-bob", Username: "wecom_bob"}, nil
+			}
+			return nil, repository.ErrUserNotFound
+		},
+		provision: func(context.Context, string) (*types.User, error) {
+			t.Fatal("search must not provision users")
+			return nil, nil
+		},
+	}
+	members := &stubDirectoryMemberService{
+		getMembership: func(_ context.Context, userID string, tenantID uint64) (*types.TenantMember, error) {
+			if userID == "u-bob" && tenantID == 1 {
+				return &types.TenantMember{UserID: userID, TenantID: tenantID, Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive}, nil
+			}
+			return nil, nil
+		},
+	}
+	h := NewDirectoryHandler(dir, users, members)
+	w := directoryRequest(t, directoryTestRouter(h), http.MethodGet, "/tenants/1/directory/search?q=bob", nil, types.TenantRoleAdmin, "admin-1")
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 body=%s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		Success bool `json:"success"`
+		Items   []struct {
+			UserID        string `json:"userid"`
+			AlreadyMember bool   `json:"already_member"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if !resp.Success || len(resp.Items) != 1 || resp.Items[0].UserID != "bob" || !resp.Items[0].AlreadyMember {
+		t.Fatalf("resp = %+v, want legacy wecom_bob marked already_member", resp)
+	}
+}
+
 func TestAddMemberFromDirectoryCreatesViewer(t *testing.T) {
 	dir := &stubDirectoryClient{
 		search: func(_ context.Context, query string, limit int) ([]service.DirectoryMember, error) {

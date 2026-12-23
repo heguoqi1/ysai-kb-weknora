@@ -233,7 +233,7 @@ export default {
   },
   userProfile: {
     title: '使用者資訊',
-    description: '查看您的帳戶基礎資訊（使用者 ID、使用者名、電子信箱、註冊時間），並可修改登入密碼',
+    description: '查看您的帳戶基礎資訊（使用者 ID、使用者名、註冊時間）。',
     changePassword: {
       label: '修改密碼',
       description: '使用當前密碼驗證後設定新密碼。修改成功後所有裝置上的登入狀態將失效，需要重新登入。',
@@ -707,7 +707,7 @@ export default {
     orContinueWith: '或使用以下方式繼續',
     oidcLoginFailed: 'OIDC 登入失敗',
     wecom: {
-      hint: '請使用企業微信掃描二維碼，僅管理員帳號可登入',
+      hint: '請使用企業微信掃描二維碼登入或註冊。進入空間需由管理員加入。',
       loading: '正在載入登入組件…',
       completing: '正在完成登入…',
       panelFailed: '登入組件載入失敗，請重新整理頁面再試',

@@ -521,6 +521,8 @@ func (h *TenantInvitationHandler) CountMyPendingInvitations(c *gin.Context) {
 // @Security     Bearer
 // @Router       /me/invitations/{inv_id}/accept [post]
 func (h *TenantInvitationHandler) AcceptMyInvitation(c *gin.Context) {
+	c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "invitation_accept_disabled"})
+	return
 	ctx := c.Request.Context()
 	caller, ok := types.UserIDFromContext(ctx)
 	if !ok || caller == "" {
@@ -595,6 +597,8 @@ type acceptInvitationByTokenRequest struct {
 // @Security     Bearer
 // @Router       /me/invitations/accept-by-token [post]
 func (h *TenantInvitationHandler) AcceptMyInvitationByToken(c *gin.Context) {
+	c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "invitation_accept_disabled"})
+	return
 	ctx := c.Request.Context()
 	caller, ok := types.UserIDFromContext(ctx)
 	if !ok || caller == "" {

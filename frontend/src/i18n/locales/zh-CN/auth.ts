@@ -233,7 +233,7 @@ export default {
   },
   userProfile: {
     title: '用户信息',
-    description: '查看您的账户基础信息（用户 ID、用户名、邮箱、注册时间），并可修改登录密码',
+    description: '查看您的账户基础信息（用户 ID、用户名、注册时间）。',
     changePassword: {
       label: '修改密码',
       description: '使用当前密码验证后设置新密码。修改成功后所有设备上的登录状态将失效，需要重新登录。',
@@ -707,7 +707,7 @@ export default {
     orContinueWith: '或使用以下方式继续',
     oidcLoginFailed: 'OIDC 登录失败',
     wecom: {
-      hint: '请使用企业微信扫描二维码，仅管理员账号可登录',
+      hint: '请使用企业微信扫描二维码登录或注册。进入空间需由管理员加入。',
       loading: '正在加载登录组件…',
       completing: '正在完成登录…',
       panelFailed: '登录组件加载失败，请刷新页面重试',

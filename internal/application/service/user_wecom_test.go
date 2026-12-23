@@ -19,10 +19,12 @@ import (
 // username lookups from a preset row (or a "not found" error).
 type wecomLoginUserRepo struct {
 	interfaces.UserRepository
-	existing *types.User
-	getErr   error
-	created  *types.User
-	updates  int
+	existing     *types.User
+	getErr       error
+	created      *types.User
+	createErr    error
+	createWinner *types.User
+	updates      int
 }
 
 func (r *wecomLoginUserRepo) GetUserByUsername(_ context.Context, username string) (*types.User, error) {
@@ -38,6 +40,13 @@ func (r *wecomLoginUserRepo) GetUserByUsername(_ context.Context, username strin
 func (r *wecomLoginUserRepo) CreateUser(_ context.Context, user *types.User) error {
 	created := *user
 	r.created = &created
+	if r.createErr != nil {
+		if r.createWinner != nil {
+			r.existing = r.createWinner
+			r.getErr = nil
+		}
+		return r.createErr
+	}
 	return nil
 }
 
@@ -235,6 +244,50 @@ func TestLoginWithWeComCreatesTenantlessUser(t *testing.T) {
 	}
 	if tokens.createCalls != 2 {
 		t.Fatalf("CreateToken calls = %d, want 2", tokens.createCalls)
+	}
+}
+
+func TestLoginWithWeComRejectsReservedAdmin(t *testing.T) {
+	ctx := context.Background()
+	srv := newWeComLoginTestServer(t, "admin")
+	repo := &wecomLoginUserRepo{existing: &types.User{
+		ID: "u-admin", Username: "admin", TenantID: 10000, IsActive: true}}
+	members := &wecomLoginMemberService{}
+	svc, tokens := newWeComLoginService(newWeComLoginConfig(srv.URL), repo, &wecomLoginTenantService{}, members)
+
+	resp, err := svc.LoginWithWeCom(ctx, "code-1", issueWeComState(t, svc, "qr"))
+	if !errors.Is(err, ErrWeComAccountConflict) {
+		t.Fatalf("LoginWithWeCom error = %v, want ErrWeComAccountConflict", err)
+	}
+	if resp != nil {
+		t.Fatalf("login response = %+v, want none", resp)
+	}
+	if repo.created != nil || repo.updates != 0 {
+		t.Fatalf("reserved admin was mutated: created=%+v updates=%d", repo.created, repo.updates)
+	}
+	if tokens.createCalls != 0 {
+		t.Fatalf("CreateToken calls = %d, want 0", tokens.createCalls)
+	}
+}
+
+func TestLoginWithWeComReusesUserAfterUsernameConflict(t *testing.T) {
+	ctx := context.Background()
+	srv := newWeComLoginTestServer(t, "Alice")
+	winner := &types.User{ID: "u-winner", Username: "Alice", TenantID: 0, IsActive: true}
+	repo := &wecomLoginUserRepo{
+		getErr:       apprepo.ErrUserNotFound,
+		createErr:    errors.New("UNIQUE constraint failed: users.username"),
+		createWinner: winner,
+	}
+	members := &wecomLoginMemberService{}
+	svc, _ := newWeComLoginService(newWeComLoginConfig(srv.URL), repo, &wecomLoginTenantService{}, members)
+
+	resp, err := svc.LoginWithWeCom(ctx, "code-1", issueWeComState(t, svc, "qr"))
+	if err != nil {
+		t.Fatalf("LoginWithWeCom: %v", err)
+	}
+	if !resp.Success || resp.User == nil || resp.User.ID != "u-winner" {
+		t.Fatalf("login response = %+v, want existing winner u-winner", resp)
 	}
 }
 
