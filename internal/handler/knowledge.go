@@ -2664,6 +2664,82 @@ func (h *KnowledgeHandler) ReparseKnowledge(c *gin.Context) {
 	})
 }
 
+// ReplaceKnowledgeFile godoc
+// @Summary      替换知识的源文件
+// @Description  用新文件替换文件类知识的源文件并重新解析，知识 ID 不变。文件名跟随新文件，文件夹不变；数据源同步的文档不支持。
+// @Tags         知识管理
+// @Accept       multipart/form-data
+// @Produce      json
+// @Param        id    path      string  true  "知识ID"
+// @Param        file  formData  file    true  "新文件"
+// @Success      200  {object}  handler.DataMessageResponse{data=types.Knowledge}  "已替换，重新解析任务已提交"
+// @Failure      400  {object}  errors.AppError  "请求参数错误"
+// @Failure      403  {object}  errors.AppError  "权限不足"
+// @Failure      404  {object}  errors.AppError  "知识不存在"
+// @Failure      409  {object}  errors.AppError  "文件内容未变化"
+// @Security     Bearer
+// @Security     ApiKeyAuth
+// @Router       /knowledge/{id}/file [put]
+func (h *KnowledgeHandler) ReplaceKnowledgeFile(c *gin.Context) {
+	ctx := c.Request.Context()
+	id := secutils.SanitizeForLog(c.Param("id"))
+	if id == "" {
+		c.Error(errors.NewBadRequestError("Knowledge ID cannot be empty"))
+		return
+	}
+
+	knowledge, effCtx, err := h.resolveKnowledgeAndValidateKBAccess(c, id, types.OrgRoleEditor)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	if knowledge.GetMetadata()["datasource_id"] != "" {
+		c.Error(errors.NewBadRequestError("数据源同步的文档不支持替换文件，请在数据源侧更新"))
+		return
+	}
+
+	maxSizeMB := utils.GetMaxFileSizeMB()
+	maxSize := maxSizeMB * 1024 * 1024
+	limitUploadBody(c, maxSize)
+	file, err := c.FormFile("file")
+	if err != nil {
+		if isRequestBodyTooLarge(err) {
+			c.Error(errors.NewBadRequestError(fmt.Sprintf("文件大小不能超过%dMB", maxSizeMB)))
+			return
+		}
+		c.Error(errors.NewBadRequestError("File upload failed").WithDetails(err.Error()))
+		return
+	}
+	if file.Size > maxSize {
+		c.Error(errors.NewBadRequestError(fmt.Sprintf("文件大小不能超过%dMB", maxSizeMB)))
+		return
+	}
+	if filepath.Separator == '\\' {
+		file.Filename = recoverWindowsMultipartFilename(file)
+	}
+
+	replaced, err := h.kgService.ReplaceKnowledgeFile(effCtx, id, file, "", nil)
+	if err != nil {
+		if h.handleDuplicateKnowledgeError(c, err, replaced, "file") {
+			return
+		}
+		if appErr, ok := errors.IsAppError(err); ok {
+			c.Error(appErr)
+			return
+		}
+		logger.ErrorWithFields(ctx, err, map[string]interface{}{"knowledge_id": id})
+		c.Error(errors.NewInternalServerError(err.Error()))
+		return
+	}
+
+	logger.Infof(ctx, "Knowledge file replaced, knowledge ID: %s", id)
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Knowledge file replaced",
+		"data":    replaced,
+	})
+}
+
 // CancelKnowledgeParse godoc
 // @Summary      取消知识解析
 // @Description  取消进行中的知识解析任务。当前已写入的 chunk / 索引保留，可通过 reparse 接口重新触发解析。已完成 / 已失败 / 删除中的知识不支持取消。

@@ -364,6 +364,7 @@ stateDiagram-v2
 | GET | `/knowledge/:id/stages`、`/knowledge/:id/spans` | 处理阶段 / 跨度 | Viewer+ |
 | PUT / DELETE | `/knowledge/:id`、`/knowledge/manual/:id` | 更新（含 `custom_metadata`）/ 删除 | OwnedKnowledgeKBOrAdmin + KBAccessWrite |
 | POST | `/knowledge/:id/reparse`、`/knowledge/:id/cancel-parse` | 重解析 / 取消解析 | 同上 |
+| PUT | `/knowledge/:id/file` | 替换源文件并重新解析 | 同上 |
 | POST | `/knowledge/:id/regenerate-summary` | 重新生成文档摘要 | 同上 |
 | GET | `/knowledge/:id/download` | 下载原始文件 | Contributor+ + KBAccessWrite |
 | GET | `/knowledge/:id/preview` | 预览文件 | Viewer+ + KBAccessRead |

@@ -635,6 +635,18 @@ curl -X PUT $BASE/api/v1/knowledge/manual/k-1 -H "Authorization: Bearer $TOKEN" 
 curl -X POST $BASE/api/v1/knowledge/k-1/reparse -H "X-API-Key: $API_KEY"
 ```
 
+### PUT /api/v1/knowledge/:id/file
+
+用途：替换文件类知识的源文件并重新解析，知识 ID 不变。权限同上。请求为 `multipart/form-data`，只有 `file` 字段，大小上限与上传相同（`MAX_FILE_SIZE_MB`）。文件名跟随新文件，文件夹不变；Office / PDF 与上传一样先解密再入库。
+
+- 200：`{"success":true,"message":"Knowledge file replaced","data":{Knowledge}}`，`parse_status` 为 `pending`。
+- 400：非文件知识、FAQ 知识库、删除中、文件类型不支持、数据源同步的文档（`metadata.datasource_id` 非空）、缺少文件或超出大小。
+- 409：内容、文件名、文件夹都没变，`code` 为 `duplicate_file`，`data` 为当前知识，不重新解析。
+
+```bash
+curl -X PUT $BASE/api/v1/knowledge/k-1/file -H "X-API-Key: $API_KEY" -F file=@report-v2.docx
+```
+
 ### POST /api/v1/knowledge/:id/cancel-parse
 
 用途：取消解析。权限同上。无请求体。
