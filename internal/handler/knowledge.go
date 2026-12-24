@@ -2676,7 +2676,7 @@ func (h *KnowledgeHandler) ReparseKnowledge(c *gin.Context) {
 // @Failure      400  {object}  errors.AppError  "请求参数错误"
 // @Failure      403  {object}  errors.AppError  "权限不足"
 // @Failure      404  {object}  errors.AppError  "知识不存在"
-// @Failure      409  {object}  errors.AppError  "文件内容未变化"
+// @Failure      409  {object}  errors.AppError  "文件内容未变化（code=duplicate_file），或文档正在移动"
 // @Security     Bearer
 // @Security     ApiKeyAuth
 // @Router       /knowledge/{id}/file [put]
