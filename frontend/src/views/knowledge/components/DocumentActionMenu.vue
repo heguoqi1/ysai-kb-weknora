@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { canReplaceKnowledgeFile } from '../utils/replaceFile';
 
 interface KnowledgeItem {
   id: string;
@@ -7,6 +8,7 @@ interface KnowledgeItem {
   title?: string;
   type?: string;
   parse_status?: string;
+  metadata?: Record<string, unknown> | null;
 }
 
 const props = defineProps<{
@@ -23,6 +25,7 @@ const emit = defineEmits<{
   (e: 'edit'): void;
   (e: 'view-trace'): void;
   (e: 'reparse'): void;
+  (e: 'replace-file'): void;
   (e: 'cancel-parse'): void;
   (e: 'move'): void;
   (e: 'move-folder'): void;
@@ -38,6 +41,7 @@ const isParseInFlight = computed(() =>
 );
 
 const fileName = computed(() => props.item.file_name || props.item.title || props.item.id);
+const canReplace = computed(() => canReplaceKnowledgeFile(props.item, props.canMutateKnowledge));
 </script>
 
 <template>
@@ -78,6 +82,18 @@ const fileName = computed(() => props.item.file_name || props.item.title || prop
     <div class="doc-action-menu-item" @click.stop>
       <t-icon class="icon" name="refresh" />
       <span>{{ $t('knowledgeBase.rebuildDocument') }}</span>
+    </div>
+  </t-popconfirm>
+
+  <!-- 替换文件 -->
+  <t-popconfirm v-if="canReplace" theme="warning"
+    :content="$t('knowledgeBase.replaceFileConfirm', { fileName })"
+    :confirm-btn="{ content: $t('knowledgeBase.replaceFileChoose'), theme: 'primary' }"
+    :cancel-btn="{ content: $t('common.cancel') }" placement="left"
+    @confirm="emit('replace-file')">
+    <div class="doc-action-menu-item" @click.stop>
+      <t-icon class="icon" name="file-import" />
+      <span>{{ $t('knowledgeBase.replaceFile') }}</span>
     </div>
   </t-popconfirm>
 

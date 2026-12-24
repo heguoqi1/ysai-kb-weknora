@@ -28,6 +28,7 @@ import {
   updateKnowledgeTagBatch,
   createKnowledgeFromURL,
   reparseKnowledge,
+  replaceKnowledgeFile,
   cancelKnowledgeParse,
   batchDeleteKnowledge,
   batchDownloadKnowledge,
@@ -42,6 +43,7 @@ import {
   type KnowledgeFolderTree,
 } from "@/api/knowledge-base/index";
 import { isBatchDownloadableKnowledge } from './knowledgeDownloadFileName';
+import { isUnchangedReplacement } from './utils/replaceFile';
 import { waitForKnowledgeDeletion } from '@/utils/knowledgeDeletion';
 import { knowledgeSpansPayloadHasTrace } from '@/utils/knowledgeTrace';
 import FAQEntryManager from './components/FAQEntryManager.vue';
@@ -2149,6 +2151,42 @@ const submitReparse = async (id: string, processConfig?: KnowledgeProcessOverrid
   }
 };
 
+const replaceFileInput = ref<HTMLInputElement | null>(null);
+const replaceFileTarget = ref<KnowledgeCard | null>(null);
+
+// Must stay synchronous: the file picker only opens inside the confirm click.
+const startReplaceFile = (item: KnowledgeCard) => {
+  if (!item?.id || !canMutateKnowledge.value) return;
+  const input = replaceFileInput.value;
+  if (!input) return;
+  replaceFileTarget.value = item;
+  input.value = '';
+  input.click();
+};
+
+const onReplaceFileChange = async (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  const item = replaceFileTarget.value;
+  replaceFileTarget.value = null;
+  input.value = '';
+  if (!file || !item) return;
+  try {
+    await replaceKnowledgeFile(item.id, file);
+    traceAvailableById[item.id] = true;
+    MessagePlugin.success(t('knowledgeBase.replaceFileSubmitted'));
+    resetPage();
+    loadKnowledgeFiles(kbId.value);
+    scheduleWikiStatusProbes();
+  } catch (error: any) {
+    if (isUnchangedReplacement(error)) {
+      MessagePlugin.info(t('knowledgeBase.replaceFileUnchanged'));
+      return;
+    }
+    MessagePlugin.error(error?.message || t('knowledgeBase.replaceFileFailed'));
+  }
+};
+
 const fillDocumentViewport = () => {
   const element = knowledgeScroll.value;
   if (element?.clientHeight > 0 && element.scrollHeight <= element.clientHeight) {
@@ -2439,7 +2477,7 @@ const downloadKnowledge = async (item: KnowledgeCard) => {
 
 // Bridge card-view actions back to existing per-card handlers.
 const handleCardAction = (
-  action: 'download' | 'edit' | 'reparse' | 'cancel-parse' | 'move' | 'move-folder' | 'delete' | 'view-trace' | 'batch-manage',
+  action: 'download' | 'edit' | 'reparse' | 'replace-file' | 'cancel-parse' | 'move' | 'move-folder' | 'delete' | 'view-trace' | 'batch-manage',
   item: KnowledgeCard,
 ) => {
   const idx = (cardList.value || []).findIndex((i: KnowledgeCard) => i.id === item.id);
@@ -2449,6 +2487,7 @@ const handleCardAction = (
     if (isParseInFlight(item.parse_status)) return onReparseMenuClick(idx, item);
     return confirmRebuildKnowledge(idx, item);
   }
+  if (action === 'replace-file') return startReplaceFile(item);
   if (action === 'cancel-parse') return confirmCancelParseKnowledge(item);
   if (action === 'move') return handleMoveKnowledge(item);
   if (action === 'delete') return confirmDeleteKnowledge(idx, item);
@@ -2458,13 +2497,14 @@ const handleCardAction = (
 
 // Bridge list-view actions back to existing per-card handlers.
 const handleListAction = (
-  action: 'download' | 'edit' | 'reparse' | 'cancel-parse' | 'move' | 'move-folder' | 'delete' | 'view-trace' | 'batch-manage',
+  action: 'download' | 'edit' | 'reparse' | 'replace-file' | 'cancel-parse' | 'move' | 'move-folder' | 'delete' | 'view-trace' | 'batch-manage',
   item: KnowledgeCard,
 ) => {
   const idx = (cardList.value || []).findIndex((i: KnowledgeCard) => i.id === item.id);
   if (action === 'download') return downloadKnowledge(item);
   if (action === 'edit') return handleManualEdit(idx, item);
   if (action === 'reparse') return confirmRebuildKnowledge(idx, item);
+  if (action === 'replace-file') return startReplaceFile(item);
   if (action === 'cancel-parse') return confirmCancelParseKnowledge(item);
   if (action === 'move') return handleMoveKnowledge(item);
   if (action === 'delete') return confirmDeleteKnowledge(idx, item);
@@ -2511,6 +2551,7 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
 <template>
   <template v-if="!isFAQ">
     <div class="knowledge-layout">
+      <input ref="replaceFileInput" type="file" hidden :accept="acceptFileTypes || undefined" @change="onReplaceFileChange" />
       <div class="document-header">
         <div class="document-header-title">
           <div class="document-title-row">

@@ -1,4 +1,5 @@
 import { get, post, put, del, postUpload, getDown } from "../../utils/request";
+import { uploadTimeoutMs } from '../../utils/requestTimeouts';
 import type { KnowledgeProcessOverrides } from '@/types/knowledgeProcess';
 import type { AuditLog, AuditOutcome, ListAuditLogResponse } from '@/api/tenant/audit-log';
 import { buildListKnowledgeFilesQuery } from './knowledgeFileListQuery';
@@ -630,6 +631,15 @@ export function updateManualKnowledge(
 
 export function reparseKnowledge(id: string, data?: { process_config?: KnowledgeProcessOverrides }) {
   return post(`/api/v1/knowledge/${id}/reparse`, data);
+}
+
+export function replaceKnowledgeFile(id: string, file: File) {
+  const formData = new FormData();
+  formData.append('file', file);
+  return put(`/api/v1/knowledge/${id}/file`, formData, {
+    timeout: uploadTimeoutMs(formData),
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
 }
 
 export function cancelKnowledgeParse(id: string) {
