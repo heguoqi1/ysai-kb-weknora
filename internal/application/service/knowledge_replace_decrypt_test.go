@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	werrors "github.com/Tencent/WeKnora/internal/errors"
+	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -78,6 +79,27 @@ func TestReplaceKnowledgeFileDecryptRejectionLeavesKnowledgeUntouched(t *testing
 	require.Equal(t, werrors.ErrBadRequest, appErr.Code)
 	assert.Zero(t, h.store.saved)
 	assert.Empty(t, h.events, "nothing is saved or dequeued before decryption succeeds")
+	assert.Equal(t, h.original, h.repo.row)
+}
+
+func TestReplaceKnowledgeFileUnchangedPlaintextIsDuplicate(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		decryptOK(w, "report-decrypted.txt", "text/plain", replaceFileOldContent)
+	}))
+	defer srv.Close()
+	t.Setenv("DECRYPT_SERVICE_URL", srv.URL)
+	t.Setenv("DECRYPT_SERVICE_TOKEN", "tok")
+
+	h := newReplaceFileHarness(t)
+	h.original.Title, h.original.FileName, h.original.FileType = "report.txt", "report.txt", "txt"
+	h.repo.row = h.original
+	got, err := h.replaceNamed(t, "CIPHERTEXT", "report.docx", "", nil)
+
+	var dupErr *types.DuplicateKnowledgeError
+	require.ErrorAs(t, err, &dupErr)
+	require.Equal(t, h.original.ID, got.ID)
+	assert.Zero(t, h.store.saved)
+	assert.Empty(t, h.events)
 	assert.Equal(t, h.original, h.repo.row)
 }
 

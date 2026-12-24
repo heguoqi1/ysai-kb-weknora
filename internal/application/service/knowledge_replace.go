@@ -135,6 +135,15 @@ func (s *knowledgeService) ReplaceKnowledgeFile(ctx context.Context,
 		return existing, types.NewDuplicateFileError(existing)
 	}
 
+	// reparseKnowledge runs the same check, but only once the row points at the
+	// new file. Reject a type nothing can parse while the document is intact.
+	candidate := *existing
+	candidate.FileName, candidate.FileType = safeFileName, fileType
+	if err := s.preflightReparseEngine(ctx, &candidate, ResolveProcessConfig(kb, overrides)); err != nil {
+		logger.Warnf(ctx, "Replacement rejected, parser engine unavailable for knowledge %s: %v", existing.ID, err)
+		return nil, err
+	}
+
 	fileSvc := s.resolveFileService(ctx, kb)
 	newPath, err := fileSvc.SaveFile(ctx, file, existing.TenantID, existing.ID)
 	if err != nil {
@@ -167,11 +176,13 @@ func (s *knowledgeService) ReplaceKnowledgeFile(ctx context.Context,
 		"file_size":     file.Size,
 		"file_hash":     hash,
 		"file_path":     newPath,
-		"metadata":      newMetadata,
 		"parse_status":  types.ParseStatusPending,
 		"enable_status": "disabled",
 		"error_message": "",
 		"updated_at":    time.Now(),
+	}
+	if len(metadata) > 0 {
+		sourceColumns["metadata"] = newMetadata
 	}
 	if err := s.repo.UpdateKnowledgeColumns(ctx, existing.ID, sourceColumns); err != nil {
 		current, readErr := s.repo.GetKnowledgeByID(cleanupCtx, existing.TenantID, existing.ID)
@@ -188,7 +199,7 @@ func (s *knowledgeService) ReplaceKnowledgeFile(ctx context.Context,
 	if err != nil {
 		logger.Errorf(ctx, "Reparse after replacing the file of knowledge %s failed, restoring source: %v",
 			existing.ID, err)
-		if rerr := s.repo.UpdateKnowledgeColumns(cleanupCtx, existing.ID, map[string]interface{}{
+		previousColumns := map[string]interface{}{
 			"title":         existing.Title,
 			"file_name":     existing.FileName,
 			"folder_path":   existing.FolderPath,
@@ -196,11 +207,15 @@ func (s *knowledgeService) ReplaceKnowledgeFile(ctx context.Context,
 			"file_size":     existing.FileSize,
 			"file_hash":     existing.FileHash,
 			"file_path":     existing.FilePath,
-			"metadata":      previousMetadata,
 			"parse_status":  types.ParseStatusFailed,
+			"enable_status": existing.EnableStatus,
 			"error_message": "File replacement failed; reparse to rebuild the index",
 			"updated_at":    time.Now(),
-		}); rerr != nil {
+		}
+		if len(metadata) > 0 {
+			previousColumns["metadata"] = previousMetadata
+		}
+		if rerr := s.repo.UpdateKnowledgeColumns(cleanupCtx, existing.ID, previousColumns); rerr != nil {
 			logger.Errorf(ctx, "Failed to restore the source of knowledge %s: %v", existing.ID, rerr)
 		}
 		s.discardReplacementFile(cleanupCtx, fileSvc, existing.TenantID, existing.ID, newPath)

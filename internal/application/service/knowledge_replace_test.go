@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
+	werrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/hibiken/asynq"
@@ -26,6 +27,7 @@ type replaceFileRepo struct {
 	columnsCalls    int
 	failColumnsCall int
 	commitThenFail  bool
+	columnsWrites   []map[string]interface{}
 }
 
 func (r *replaceFileRepo) GetKnowledgeByID(context.Context, uint64, string) (*types.Knowledge, error) {
@@ -45,6 +47,7 @@ func (r *replaceFileRepo) UpdateKnowledgeColumn(_ context.Context, _ string, col
 
 func (r *replaceFileRepo) UpdateKnowledgeColumns(_ context.Context, _ string, values map[string]interface{}) error {
 	r.columnsCalls++
+	r.columnsWrites = append(r.columnsWrites, values)
 	if r.columnsCalls != r.failColumnsCall {
 		r.apply(values)
 		return nil
@@ -340,7 +343,38 @@ func TestReplaceKnowledgeFileReparseFailureRestoresPreviousSource(t *testing.T) 
 	assert.Equal(t, h.original.FolderPath, row.FolderPath)
 	assert.JSONEq(t, string(h.original.Metadata), string(row.Metadata))
 	assert.Equal(t, types.ParseStatusFailed, row.ParseStatus, "the old index may already be cleaned up")
+	assert.Equal(t, h.original.EnableStatus, row.EnableStatus)
 	assert.Equal(t, []string{"new/file.md"}, h.store.deleted)
+}
+
+func TestReplaceKnowledgeFileWithoutMetadataNeverWritesMetadata(t *testing.T) {
+	h := newReplaceFileHarness(t)
+	h.tasks.err = errors.New("queue unavailable")
+
+	_, err := h.replace(t, "# new body", "notes/a.md", nil)
+
+	require.Error(t, err)
+	require.Len(t, h.repo.columnsWrites, 2, "the source write and its rollback")
+	for _, values := range h.repo.columnsWrites {
+		assert.NotContains(t, values, "metadata")
+	}
+	assert.Equal(t, h.original.Metadata, h.repo.row.Metadata)
+}
+
+func TestReplaceKnowledgeFileUnavailableParserLeavesKnowledgeUntouched(t *testing.T) {
+	t.Setenv("DECRYPT_SERVICE_URL", "")
+	t.Setenv("DECRYPT_SERVICE_TOKEN", "")
+	h := newReplaceFileHarness(t) // no document reader, so .docx has no parser
+
+	_, err := h.replaceNamed(t, "PK", "b.docx", "", nil)
+
+	var appErr *werrors.AppError
+	require.ErrorAs(t, err, &appErr)
+	assert.Equal(t, werrors.ErrBadRequest, appErr.Code)
+	assert.Contains(t, appErr.Message, "is not available")
+	assert.Equal(t, h.original, h.repo.row, "a healthy document stays completed and enabled")
+	assert.Zero(t, h.store.saved)
+	assert.Empty(t, h.events, "nothing is saved, dequeued, enqueued or deleted")
 }
 
 func TestReplaceKnowledgeFileRestoreFailureKeepsBothFiles(t *testing.T) {
