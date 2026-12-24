@@ -300,6 +300,7 @@ export default {
     replaceFile: 'Replace file',
     replaceFileConfirm: 'Replace "{fileName}" with a new file? It will be parsed again and existing chunks, including manually edited ones, are cleared. The document ID and access grants stay the same.',
     replaceFileChoose: 'Choose file',
+    replaceFileUploading: 'Uploading and replacing the file…',
     replaceFileSubmitted: 'File replaced; parsing again',
     replaceFileUnchanged: 'The file content has not changed; nothing to replace',
     replaceFileFailed: 'Failed to replace the file. Please try again later.',

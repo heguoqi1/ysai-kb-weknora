@@ -300,6 +300,7 @@ export default {
     replaceFile: 'ファイルを置き換え',
     replaceFileConfirm: 'ドキュメント「{fileName}」を新しいファイルで置き換えますか？再解析され、既存のチャンク（手動編集したものを含む）は削除されます。ドキュメント ID とアクセス権限は変わりません。',
     replaceFileChoose: 'ファイルを選択',
+    replaceFileUploading: 'ファイルをアップロードして置き換えています…',
     replaceFileSubmitted: '置き換えました。再解析中です',
     replaceFileUnchanged: 'ファイルの内容が変わっていないため、置き換えは不要です',
     replaceFileFailed: 'ファイルの置き換えに失敗しました。しばらくしてから再試行してください',

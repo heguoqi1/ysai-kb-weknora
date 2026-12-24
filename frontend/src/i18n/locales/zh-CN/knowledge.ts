@@ -1608,6 +1608,7 @@ export default {
     replaceFile: '替换文件',
     replaceFileConfirm: '用新文件替换"{fileName}"？替换后会重新解析，现有分块和手工编辑过的分块都会清除；文档 ID 和授权不变。',
     replaceFileChoose: '选择文件',
+    replaceFileUploading: '正在上传并替换文件…',
     replaceFileSubmitted: '已替换，正在重新解析',
     replaceFileUnchanged: '文件内容未变化，无需替换',
     replaceFileFailed: '替换失败，请稍后再试',

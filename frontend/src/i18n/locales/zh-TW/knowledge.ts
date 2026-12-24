@@ -1608,6 +1608,7 @@ export default {
     replaceFile: '替換檔案',
     replaceFileConfirm: '以新檔案替換"{fileName}"？替換後會重新解析，現有切塊與手動編輯過的切塊都會清除；文件 ID 與授權不變。',
     replaceFileChoose: '選擇檔案',
+    replaceFileUploading: '正在上傳並替換檔案…',
     replaceFileSubmitted: '已替換，正在重新解析',
     replaceFileUnchanged: '檔案內容未變更，無需替換',
     replaceFileFailed: '替換失敗，請稍後再試',

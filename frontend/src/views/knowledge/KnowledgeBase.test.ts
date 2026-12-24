@@ -22,10 +22,16 @@ async function setup(t: TestContext, translate = (key: string, _params?: unknown
   const waitForKnowledgeDeletion = t.mock.fn((_ids: string[]) => new Promise<string>((resolve) => {
     settle = () => resolve('completed')
   }))
+  const loadingMessage = Promise.resolve({ close() {} })
+  const message = {
+    success: t.mock.fn(), error: t.mock.fn(), info: t.mock.fn(), warning: t.mock.fn(),
+    loading: t.mock.fn((_content: string, _duration?: number) => loadingMessage), close: t.mock.fn((_message: unknown) => {}),
+  }
+  const replaceKnowledgeFile = t.mock.fn((_id: string, _file: unknown): Promise<unknown> => Promise.resolve({ success: true }))
   const page = f.component(new URL('./KnowledgeBase.vue', import.meta.url), {
     'vue-router': { useRoute: () => route, useRouter: () => ({ replace() {} }) },
     'vue-i18n': { useI18n: () => ({ t: translate }) },
-    'tdesign-vue-next': { MessagePlugin: { success() {}, error() {}, info() {}, warning() {} } },
+    'tdesign-vue-next': { MessagePlugin: message },
     '@/hooks/useKnowledgeBase': () => hook,
     '@/stores/ui': { useUIStore: () => ({ clearSelectedTagIds() {} }) },
     '@/stores/organization': { useOrganizationStore: () => ({ sharedKnowledgeBases: [], getKBPermission: () => 'owner' }) },
@@ -44,7 +50,7 @@ async function setup(t: TestContext, translate = (key: string, _params?: unknown
     '@/api/knowledge-base/index': {
       listKnowledgeFolders, listKnowledgeTags: async () => ({ data: { data: [], total: 0 } }),
       batchReparseKnowledge: async () => ({ success: true }),
-      batchQueryKnowledge,
+      batchQueryKnowledge, replaceKnowledgeFile,
     },
   })
   await flush()
@@ -54,6 +60,7 @@ async function setup(t: TestContext, translate = (key: string, _params?: unknown
   fetchKnowledgeBaseById.mock.resetCalls()
   return {
     ...f, ...page, route, hook, listKnowledgeFolders, fetchKnowledgeBaseById, waitForKnowledgeDeletion, batchQueryKnowledge,
+    message, loadingMessage, replaceKnowledgeFile,
     settleDeletion: () => settle(),
   }
 }
@@ -328,3 +335,28 @@ test('does not loop on an empty page and retries the same page on scroll', async
   await flush()
   assert.deepEqual(f.hook.getKnowled.mock.calls.map(call => call.arguments[0]?.page), [2, 2])
 })
+
+for (const outcome of ['success', 'failure', 'unchanged']) {
+  test(`shows progress until a file replacement ends in ${outcome}`, async t => {
+    const f = await setup(t)
+    let finish: () => void = () => {}
+    f.replaceKnowledgeFile.mock.mockImplementation(() => new Promise((resolve, reject) => {
+      finish = () => {
+        if (outcome === 'success') resolve({ success: true })
+        else reject(outcome === 'unchanged' ? { code: 'duplicate_file' } : { message: 'conflict' })
+      }
+    }))
+    f.vm.replaceFileTarget = { id: 'doc' }
+    const done = f.vm.onReplaceFileChange({ target: { files: [{ name: 'b.md' }], value: 'b.md' } })
+    await flush()
+    assert.deepEqual(Array.from(f.message.loading.mock.calls[0].arguments), ['knowledgeBase.replaceFileUploading', 0])
+    assert.equal(f.message.close.mock.callCount(), 0)
+    finish()
+    await done
+    assert.equal(f.message.close.mock.callCount(), 1)
+    assert.equal(f.message.close.mock.calls[0].arguments[0], f.loadingMessage)
+    assert.equal(f.message.success.mock.callCount(), outcome === 'success' ? 1 : 0)
+    assert.equal(f.message.error.mock.callCount(), outcome === 'failure' ? 1 : 0)
+    assert.equal(f.message.info.mock.callCount(), outcome === 'unchanged' ? 1 : 0)
+  })
+}

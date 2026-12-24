@@ -1608,6 +1608,7 @@ export default {
     replaceFile: '파일 교체',
     replaceFileConfirm: '문서 "{fileName}"을(를) 새 파일로 교체하시겠습니까? 다시 파싱되며 기존 청크(수동 편집 포함)는 삭제됩니다. 문서 ID와 접근 권한은 유지됩니다.',
     replaceFileChoose: '파일 선택',
+    replaceFileUploading: '파일을 업로드하고 교체하는 중…',
     replaceFileSubmitted: '교체되었습니다. 다시 파싱 중입니다',
     replaceFileUnchanged: '파일 내용이 변경되지 않아 교체할 필요가 없습니다',
     replaceFileFailed: '파일 교체에 실패했습니다. 잠시 후 다시 시도하세요',

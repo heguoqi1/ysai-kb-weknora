@@ -2171,6 +2171,8 @@ const onReplaceFileChange = async (event: Event) => {
   replaceFileTarget.value = null;
   input.value = '';
   if (!file || !item) return;
+  // Duration 0 keeps the message open: upload plus decryption can take minutes.
+  const loadingMessage = MessagePlugin.loading(t('knowledgeBase.replaceFileUploading'), 0);
   try {
     await replaceKnowledgeFile(item.id, file);
     traceAvailableById[item.id] = true;
@@ -2184,6 +2186,8 @@ const onReplaceFileChange = async (event: Event) => {
       return;
     }
     MessagePlugin.error(error?.message || t('knowledgeBase.replaceFileFailed'));
+  } finally {
+    MessagePlugin.close(loadingMessage);
   }
 };
 
