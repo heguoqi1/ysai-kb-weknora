@@ -86,6 +86,15 @@ func (s *knowledgeService) ReplaceKnowledgeFile(ctx context.Context,
 		}
 		folderPath = types.NormalizeKnowledgeFolderPath(safeFolderPath)
 	}
+	if !isValidFileType(safeFileName) {
+		return nil, ErrInvalidFileType
+	}
+	// Office and PDF replacements are decrypted before anything is hashed or
+	// stored, so the knowledge base only ever holds plaintext.
+	file, safeFileName, err = decryptUploadIfNeeded(ctx, file, safeFileName)
+	if err != nil {
+		return nil, err
+	}
 	fileType := getFileType(safeFileName)
 
 	// ReparseKnowledge reuses the stored overrides as-is, so check them against

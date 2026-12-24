@@ -86,17 +86,25 @@ func (r *replaceFileRepo) apply(values map[string]interface{}) {
 
 type replaceFileStore struct {
 	interfaces.FileService
-	saveErr error
-	saved   int
-	deleted []string
-	events  *[]string
+	saveErr      error
+	saved        int
+	savedName    string
+	savedContent []byte
+	deleted      []string
+	events       *[]string
 }
 
-func (f *replaceFileStore) SaveFile(context.Context, *multipart.FileHeader, uint64, string) (string, error) {
+func (f *replaceFileStore) SaveFile(_ context.Context, file *multipart.FileHeader, _ uint64, _ string) (string, error) {
 	if f.saveErr != nil {
 		return "", f.saveErr
 	}
 	f.saved++
+	f.savedName = file.Filename
+	content, err := readMultipartFileContent(file)
+	if err != nil {
+		return "", err
+	}
+	f.savedContent = content
 	*f.events = append(*f.events, "save")
 	return "new/file.md", nil
 }
