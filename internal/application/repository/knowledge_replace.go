@@ -40,3 +40,34 @@ func (r *knowledgeRepository) ReplaceKnowledge(
 		return nil
 	})
 }
+
+// UpdateKnowledgeSourceColumns deliberately ignores updated_at and progress
+// states: a running parse changes both without affecting source ownership.
+func (r *knowledgeRepository) UpdateKnowledgeSourceColumns(
+	ctx context.Context, expected *types.Knowledge, values map[string]interface{},
+) (bool, error) {
+	if expected == nil || expected.ID == "" || expected.TenantID == 0 || expected.KnowledgeBaseID == "" ||
+		len(values) == 0 {
+		return false, fmt.Errorf("invalid knowledge source update")
+	}
+	result := r.db.WithContext(ctx).Model(&types.Knowledge{}).
+		Where("id = ? AND tenant_id = ? AND knowledge_base_id = ? AND file_path = ? AND parse_status <> ?",
+			expected.ID, expected.TenantID, expected.KnowledgeBaseID, expected.FilePath, types.ParseStatusDeleting).
+		Where(notMovingKnowledgeSQL(r.db)).
+		Updates(values)
+	return result.RowsAffected > 0, result.Error
+}
+
+// notMovingKnowledgeSQL is access.RejectMovingKnowledge as a predicate. A
+// finished move keeps its marker, so the phase has to be checked as well.
+func notMovingKnowledgeSQL(db *gorm.DB) string {
+	field := func(name string) string {
+		if db.Name() == "sqlite" {
+			// types.JSON is bound as a BLOB, which json_extract may not read.
+			return "COALESCE(json_extract(CAST(metadata AS TEXT), '$." +
+				types.KnowledgeTransferMetadataKey + "." + name + "'), '')"
+		}
+		return "COALESCE(metadata->'" + types.KnowledgeTransferMetadataKey + "'->>'" + name + "', '')"
+	}
+	return "NOT (" + field("operation") + " = 'move' AND " + field("phase") + " = 'moving')"
+}

@@ -3,10 +3,12 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"mime/multipart"
 	"strings"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/application/repository"
 	werrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -22,16 +24,18 @@ import (
 // Object storage is not transactional, so the steps are ordered to keep the
 // row pointing at a file that exists:
 //  1. save the new file under a fresh storage path;
-//  2. dequeue any in-flight parse of the previous source;
-//  3. point the row at the new file and mark it pending in one UPDATE;
+//  2. point the row at the new file and mark it pending in one UPDATE, unless
+//     it was moved, deleted or replaced since it was loaded (409);
+//  3. dequeue any in-flight parse of the previous source;
 //  4. ReparseKnowledge cleans the old chunks/index/graph and enqueues parsing;
 //  5. only after that succeeds, delete the old file.
 //
-// If step 3 fails the new file is discarded, unless a re-read shows the write
+// If step 2 fails the new file is discarded, unless a re-read shows the write
 // committed despite the error — in that case reparse continues so the row is
 // not left completed against a new file. If step 4 fails the previous source
 // columns are restored (marked failed, since cleanup may already have removed
-// the old index) and the new file is discarded. A file is never deleted while
+// the old index) and the new file is discarded; if another writer has claimed
+// the row by then, it is left alone and both files are kept. A file is never deleted while
 // the row may still reference it.
 //
 // Identical content under the same name and folder is not re-parsed: changed
@@ -163,11 +167,6 @@ func (s *knowledgeService) ReplaceKnowledgeFile(ctx context.Context,
 		previousMetadata = types.JSON("{}") // metadata is NOT NULL; an empty JSON writes NULL
 	}
 
-	// Drop queued parse tasks of the previous source before the row
-	// points at the new file. The new TypeDocumentProcess task is
-	// enqueued later by ReparseKnowledge.
-	s.dequeueKnowledgeTasks(cleanupCtx, existing.ID)
-
 	sourceColumns := map[string]interface{}{
 		"title":         title,
 		"file_name":     safeFileName,
@@ -184,7 +183,10 @@ func (s *knowledgeService) ReplaceKnowledgeFile(ctx context.Context,
 	if len(metadata) > 0 {
 		sourceColumns["metadata"] = newMetadata
 	}
-	if err := s.repo.UpdateKnowledgeColumns(ctx, existing.ID, sourceColumns); err != nil {
+	// Decryption and upload can take minutes, long enough for the document to
+	// be moved, deleted or replaced by someone else.
+	updated, err := s.repo.UpdateKnowledgeSourceColumns(ctx, existing, sourceColumns)
+	if err != nil {
 		current, readErr := s.repo.GetKnowledgeByID(cleanupCtx, existing.TenantID, existing.ID)
 		if readErr != nil || current == nil || current.FilePath != newPath {
 			logger.Errorf(ctx, "Failed to point knowledge %s at its replacement file: %v", existing.ID, err)
@@ -193,7 +195,16 @@ func (s *knowledgeService) ReplaceKnowledgeFile(ctx context.Context,
 		}
 		logger.Warnf(ctx, "Source update for knowledge %s reported an error after committing; continuing reparse: %v",
 			existing.ID, err)
+	} else if !updated {
+		logger.Warnf(ctx, "Knowledge %s was moved, deleted or replaced while its new file was prepared", existing.ID)
+		s.discardReplacementFile(cleanupCtx, fileSvc, existing.TenantID, existing.ID, newPath)
+		return nil, werrors.NewConflictError("文档正在被移动、删除或已变更，请刷新后重试")
 	}
+
+	// Drop queued parse tasks of the previous source only once the row points
+	// at the new file: a rejected replacement must not cost the document its
+	// own parse. reparseKnowledge enqueues the new task.
+	s.dequeueKnowledgeTasks(cleanupCtx, existing.ID)
 
 	reparsed, err := s.reparseKnowledge(ctx, existing.ID, nil, true)
 	if err != nil {
@@ -215,8 +226,15 @@ func (s *knowledgeService) ReplaceKnowledgeFile(ctx context.Context,
 		if len(metadata) > 0 {
 			previousColumns["metadata"] = previousMetadata
 		}
-		if rerr := s.repo.UpdateKnowledgeColumns(cleanupCtx, existing.ID, previousColumns); rerr != nil {
+		replaced := *existing
+		replaced.FilePath = newPath
+		restored, rerr := s.repo.UpdateKnowledgeSourceColumns(cleanupCtx, &replaced, previousColumns)
+		if rerr != nil {
 			logger.Errorf(ctx, "Failed to restore the source of knowledge %s: %v", existing.ID, rerr)
+		} else if !restored {
+			logger.Warnf(ctx, "Not restoring the source of knowledge %s: it was moved, deleted or replaced; keeping %s and %s",
+				existing.ID, existing.FilePath, newPath)
+			return nil, err
 		}
 		s.discardReplacementFile(cleanupCtx, fileSvc, existing.TenantID, existing.ID, newPath)
 		return nil, err
@@ -255,6 +273,9 @@ func (s *knowledgeService) discardReplacementFile(ctx context.Context, fileSvc i
 	tenantID uint64, knowledgeID, filePath string,
 ) {
 	current, err := s.repo.GetKnowledgeByID(ctx, tenantID, knowledgeID)
+	if errors.Is(err, repository.ErrKnowledgeNotFound) {
+		current, err = nil, nil // a deleted row references nothing
+	}
 	if err != nil || (current != nil && current.FilePath == filePath) {
 		logger.Warnf(ctx, "Keeping replacement file %s: knowledge %s may still reference it (lookup error: %v)",
 			filePath, knowledgeID, err)

@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"mime/multipart"
 	"testing"
+	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/application/repository"
 	werrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
@@ -28,9 +30,15 @@ type replaceFileRepo struct {
 	failColumnsCall int
 	commitThenFail  bool
 	columnsWrites   []map[string]interface{}
+	// beforeColumns runs before each source write (1 = the switch to the new
+	// file, 2 = the rollback), standing in for another writer.
+	beforeColumns func(call int, row *types.Knowledge)
 }
 
 func (r *replaceFileRepo) GetKnowledgeByID(context.Context, uint64, string) (*types.Knowledge, error) {
+	if r.row.DeletedAt.Valid {
+		return nil, repository.ErrKnowledgeNotFound
+	}
 	row := r.row
 	return &row, nil
 }
@@ -43,6 +51,24 @@ func (r *replaceFileRepo) UpdateKnowledge(_ context.Context, knowledge *types.Kn
 func (r *replaceFileRepo) UpdateKnowledgeColumn(_ context.Context, _ string, column string, value interface{}) error {
 	r.apply(map[string]interface{}{column: value})
 	return nil
+}
+
+func (r *replaceFileRepo) UpdateKnowledgeSourceColumns(
+	_ context.Context, expected *types.Knowledge, values map[string]interface{},
+) (bool, error) {
+	if r.beforeColumns != nil {
+		r.beforeColumns(r.columnsCalls+1, &r.row)
+	}
+	if r.row.DeletedAt.Valid || r.row.ID != expected.ID || r.row.TenantID != expected.TenantID ||
+		r.row.KnowledgeBaseID != expected.KnowledgeBaseID || r.row.FilePath != expected.FilePath ||
+		r.row.ParseStatus == types.ParseStatusDeleting || access.RejectMovingKnowledge(&r.row) != nil {
+		r.columnsCalls++
+		return false, nil
+	}
+	if err := r.UpdateKnowledgeColumns(context.Background(), expected.ID, values); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (r *replaceFileRepo) UpdateKnowledgeColumns(_ context.Context, _ string, values map[string]interface{}) error {
@@ -375,6 +401,66 @@ func TestReplaceKnowledgeFileUnavailableParserLeavesKnowledgeUntouched(t *testin
 	assert.Equal(t, h.original, h.repo.row, "a healthy document stays completed and enabled")
 	assert.Zero(t, h.store.saved)
 	assert.Empty(t, h.events, "nothing is saved, dequeued, enqueued or deleted")
+}
+
+const movingMetadata = `{"external_id":"notes/a.md","_knowledge_transfer":{"operation":"move","phase":"moving"}}`
+
+func TestReplaceKnowledgeFileConflictsWithConcurrentChange(t *testing.T) {
+	for name, change := range map[string]func(*types.Knowledge){
+		"moving":   func(row *types.Knowledge) { row.Metadata = types.JSON(movingMetadata) },
+		"moved":    func(row *types.Knowledge) { row.KnowledgeBaseID = "kb-2" },
+		"deleting": func(row *types.Knowledge) { row.ParseStatus = types.ParseStatusDeleting },
+		"deleted":  func(row *types.Knowledge) { row.DeletedAt.Valid = true },
+		"replaced": func(row *types.Knowledge) { row.FilePath = "other/file.md" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newReplaceFileHarness(t)
+			h.repo.beforeColumns = func(_ int, row *types.Knowledge) { change(row) }
+			want := h.original
+			change(&want)
+
+			got, err := h.replace(t, "# new body", "notes/a.md", map[string]string{"source_updated_at": "later"})
+
+			require.Nil(t, got)
+			var appErr *werrors.AppError
+			require.ErrorAs(t, err, &appErr)
+			assert.Equal(t, werrors.ErrConflict, appErr.Code)
+			assert.Equal(t, want, h.repo.row, "the other writer's row and metadata are untouched")
+			assert.Equal(t, []string{"save", "delete:new/file.md"}, h.events, "nothing is dequeued or enqueued")
+		})
+	}
+}
+
+func TestReplaceKnowledgeFileToleratesParseProgress(t *testing.T) {
+	h := newReplaceFileHarness(t)
+	h.repo.row.ParseStatus = types.ParseStatusPending
+	h.repo.beforeColumns = func(_ int, row *types.Knowledge) {
+		row.ParseStatus = types.ParseStatusProcessing
+		row.UpdatedAt = row.UpdatedAt.Add(time.Minute)
+	}
+
+	_, err := h.replace(t, "# new body", "notes/a.md", nil)
+
+	require.NoError(t, err)
+	assert.Equal(t, "new/file.md", h.repo.row.FilePath)
+	assert.Equal(t, []string{"save", "dequeue:knowledge-1", "enqueue", "delete:old/file.md"}, h.events)
+}
+
+func TestReplaceKnowledgeFileRollbackYieldsToConcurrentMove(t *testing.T) {
+	h := newReplaceFileHarness(t)
+	h.tasks.err = errors.New("queue unavailable")
+	h.repo.beforeColumns = func(call int, row *types.Knowledge) {
+		if call == 2 {
+			row.Metadata = types.JSON(movingMetadata)
+		}
+	}
+
+	_, err := h.replace(t, "# new body", "notes/a.md", nil)
+
+	require.Error(t, err)
+	assert.Equal(t, "new/file.md", h.repo.row.FilePath)
+	assert.JSONEq(t, movingMetadata, string(h.repo.row.Metadata))
+	assert.Empty(t, h.store.deleted, "both files are kept when the row belongs to another writer")
 }
 
 func TestReplaceKnowledgeFileRestoreFailureKeepsBothFiles(t *testing.T) {

@@ -642,7 +642,7 @@ curl -X POST $BASE/api/v1/knowledge/k-1/reparse -H "X-API-Key: $API_KEY"
 - 200：`{"success":true,"message":"Knowledge file replaced","data":{Knowledge}}`，`parse_status` 为 `pending`。
 - 400：非文件知识、FAQ 知识库、删除中、文件类型不支持、数据源同步的文档（`metadata.datasource_id` 非空）、缺少文件或超出大小。
 - 409：内容、文件名、文件夹都没变，`code` 为 `duplicate_file`，`data` 为当前知识，不重新解析。
-- 409：文档正在移动到其他知识库，此时没有 `code=duplicate_file`，原文件保持不变。
+- 409：处理期间文档正在被移动、删除，或已被并发变更（例如另一次替换），此时没有 `code=duplicate_file`，本次替换不生效，刷新后重试。
 
 ```bash
 curl -X PUT $BASE/api/v1/knowledge/k-1/file -H "X-API-Key: $API_KEY" -F file=@report-v2.docx
